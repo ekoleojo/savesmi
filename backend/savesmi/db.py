@@ -20,11 +20,15 @@ _pool: ConnectionPool | None = None
 def pool() -> ConnectionPool:
     global _pool
     if _pool is None:
-        # Small pool: Neon free plan and Cloud Run scale-to-zero favour few connections.
+        # Small pool with health check + short idle timeout so Neon scale-to-zero SSL drops
+        # are detected and reconnected transparently instead of raising OperationalError.
         _pool = ConnectionPool(
             get_settings().database_url,
             min_size=0,
             max_size=5,
+            max_idle=60,
+            max_lifetime=300,
+            check=ConnectionPool.check_connection,
             kwargs={"row_factory": dict_row, "autocommit": False},
             open=True,
         )
