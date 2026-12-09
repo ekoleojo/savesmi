@@ -53,6 +53,27 @@ class DemoRunIn(BaseModel):
     sample_index: int = Field(default=0, ge=0, le=20)
 
 
+class AffiliateCreateIn(BaseModel):
+    product_title: str = Field(min_length=3, max_length=160)
+    partner_name: str = Field(min_length=2, max_length=100)
+    category_slug: str = Field(default="online-learning", max_length=64)
+    affiliate_url: str = Field(min_length=8, max_length=600)
+    short_slug: str = Field(min_length=2, max_length=50, pattern="^[a-z0-9-]+$")
+    price_ngn: int = Field(gt=0, le=500_000_000)
+    cta_label: str = Field(default="Apply Now →", max_length=80)
+    commission_note: str | None = Field(default=None, max_length=200)
+    warranty_or_note: str | None = Field(default="Official referral partner", max_length=160)
+    specs: dict[str, str] = Field(default_factory=dict)
+
+
+class AffiliatePatchIn(BaseModel):
+    affiliate_url: str | None = Field(default=None, min_length=8, max_length=600)
+    short_slug: str | None = Field(default=None, min_length=2, max_length=50, pattern="^[a-z0-9-]+$")
+    cta_label: str | None = Field(default=None, max_length=80)
+    commission_note: str | None = Field(default=None, max_length=200)
+    price_ngn: int | None = Field(default=None, gt=0, le=500_000_000)
+
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -475,6 +496,133 @@ def create_app() -> FastAPI:
             except ValueError as exc:
                 raise HTTPException(status_code=404, detail=str(exc))
         return {"proposal_id": proposal_id, **out["result"]}
+
+    # --- Affiliates & Referral Manager ---
+
+    @app.get("/api/affiliates")
+    def list_affiliates(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
+        with tx() as conn:
+            rows = conn.execute(
+                """
+                SELECT l.id AS listing_id, l.product_id, p.canonical_name AS product_title,
+                       p.category_slug, p.status AS product_status,
+                       l.merchant AS partner_name, l.url, l.affiliate_url, l.short_slug,
+                       l.cta_label, l.commission_note, l.warranty,
+                       (SELECT pp.price_ngn FROM price_points pp
+                        WHERE pp.listing_id = l.id ORDER BY pp.day DESC LIMIT 1) AS price_ngn,
+                       (SELECT COUNT(*) FROM affiliate_clicks ac WHERE ac.listing_id = l.id) AS clicks_total,
+                       (SELECT COUNT(*) FROM affiliate_clicks ac
+                        WHERE ac.listing_id = l.id
+                          AND (ac.created_at AT TIME ZONE 'Africa/Lagos')::date = (now() AT TIME ZONE 'Africa/Lagos')::date) AS clicks_today,
+                       (SELECT COUNT(*) FROM affiliate_clicks ac
+                        WHERE ac.listing_id = l.id AND ac.created_at > now() - interval '7 days') AS clicks_7d
+                FROM listings l
+                JOIN products p ON p.id = l.product_id
+                WHERE l.affiliate_url IS NOT NULL OR l.short_slug IS NOT NULL
+                ORDER BY clicks_total DESC, p.created_at DESC
+                """
+            ).fetchall()
+            for r in rows:
+                by_src = conn.execute(
+                    "SELECT source, COUNT(*) AS n FROM affiliate_clicks WHERE listing_id = %s GROUP BY source ORDER BY n DESC",
+                    (r["listing_id"],),
+                ).fetchall()
+                r["clicks_by_source"] = {x["source"]: x["n"] for x in by_src}
+        return rows
+
+    @app.post("/api/affiliates")
+    def create_affiliate(body: AffiliateCreateIn, owner: Principal = Depends(require_owner)) -> dict[str, Any]:
+        import re
+        from datetime import datetime, timezone
+        from psycopg.types.json import Jsonb
+        from .envelope import new_id
+
+        slug_clean = body.short_slug.lower().strip()
+        entity_key = re.sub(r"[^a-z0-9]+", "-", body.product_title.lower()).strip("-")[:60]
+        pid = new_id("prd")
+        lid = new_id("lst")
+        today = datetime.now(timezone.utc).date()
+
+        with tx() as conn:
+            existing = conn.execute("SELECT id FROM products WHERE entity_key = %s", (entity_key,)).fetchone()
+            if existing:
+                pid = existing["id"]
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO products (
+                        id, entity_key, canonical_name, brand, category_slug,
+                        specs, status, owner_agent, demo
+                    ) VALUES (%s, %s, %s, %s, %s, %s, 'live', 'agent.product_manager', false)
+                    """,
+                    (pid, entity_key, body.product_title, body.partner_name, body.category_slug, Jsonb(body.specs)),
+                )
+
+            conn.execute(
+                """
+                INSERT INTO listings (
+                    id, product_id, merchant, url, affiliate_url, short_slug,
+                    cta_label, commission_note, condition, warranty, in_stock, last_seen
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'official', %s, true, now())
+                ON CONFLICT (short_slug) DO UPDATE SET
+                    affiliate_url = EXCLUDED.affiliate_url,
+                    cta_label = EXCLUDED.cta_label,
+                    commission_note = EXCLUDED.commission_note,
+                    last_seen = now()
+                RETURNING id
+                """,
+                (
+                    lid, pid, body.partner_name, body.affiliate_url, body.affiliate_url,
+                    slug_clean, body.cta_label, body.commission_note, body.warranty_or_note,
+                ),
+            )
+            saved = conn.execute("SELECT id FROM listings WHERE short_slug = %s", (slug_clean,)).fetchone()
+            lid = saved["id"]
+            conn.execute(
+                "INSERT INTO price_points (listing_id, day, price_ngn) VALUES (%s, %s, %s) "
+                "ON CONFLICT (listing_id, day) DO UPDATE SET price_ngn = EXCLUDED.price_ngn",
+                (lid, today, body.price_ngn),
+            )
+            guardian.alert(
+                conn, "info", "affiliate.created",
+                f"Affiliate {body.partner_name} (/go/{slug_clean}) saved by {owner.email}",
+            )
+        return {"listing_id": lid, "product_id": pid, "short_slug": slug_clean, "affiliate_url": body.affiliate_url}
+
+    @app.patch("/api/affiliates/{listing_id}")
+    def update_affiliate(
+        listing_id: str,
+        body: AffiliatePatchIn,
+        owner: Principal = Depends(require_owner),
+    ) -> dict[str, Any]:
+        from datetime import datetime, timezone
+
+        with tx() as conn:
+            row = conn.execute("SELECT * FROM listings WHERE id = %s", (listing_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Affiliate listing not found")
+            if body.affiliate_url is not None:
+                conn.execute(
+                    "UPDATE listings SET affiliate_url = %s, url = %s, last_seen = now() WHERE id = %s",
+                    (body.affiliate_url, body.affiliate_url, listing_id),
+                )
+            if body.short_slug is not None:
+                conn.execute("UPDATE listings SET short_slug = %s WHERE id = %s", (body.short_slug.lower(), listing_id))
+            if body.cta_label is not None:
+                conn.execute("UPDATE listings SET cta_label = %s WHERE id = %s", (body.cta_label, listing_id))
+            if body.commission_note is not None:
+                conn.execute("UPDATE listings SET commission_note = %s WHERE id = %s", (body.commission_note, listing_id))
+            if body.price_ngn is not None:
+                conn.execute(
+                    "INSERT INTO price_points (listing_id, day, price_ngn) VALUES (%s, %s, %s) "
+                    "ON CONFLICT (listing_id, day) DO UPDATE SET price_ngn = EXCLUDED.price_ngn",
+                    (listing_id, datetime.now(timezone.utc).date(), body.price_ngn),
+                )
+            guardian.alert(
+                conn, "info", "affiliate.updated",
+                f"Affiliate {listing_id} referral link updated by {owner.email}",
+            )
+            return conn.execute("SELECT * FROM listings WHERE id = %s", (listing_id,)).fetchone()
 
     # --- Internal Pub/Sub push endpoint (for Cloud Run deployment) ---
 

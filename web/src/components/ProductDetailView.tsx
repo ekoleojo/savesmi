@@ -151,14 +151,19 @@ export default function ProductDetailView({ productId }: { productId: string }) 
                       </td>
                       <td>
                         <a
-                          href={`/api/public/out/${l.id}`}
+                          href={`/api/public/out/${l.id}?src=product_page`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className={`btn btn-sm ${idx === 0 ? "btn-primary" : ""}`}
                           style={{ textDecoration: "none" }}
                         >
-                          Buy at {l.merchant} →
+                          {l.cta_label || `Buy at ${l.merchant} →`}
                         </a>
+                        {l.short_slug && (
+                          <div className="mono" style={{ fontSize: 11, color: "var(--subtle)", marginTop: 4 }}>
+                            /go/{l.short_slug}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}

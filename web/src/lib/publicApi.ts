@@ -56,6 +56,8 @@ export interface PublicProductDetail {
     id: string;
     merchant: string;
     url: string;
+    short_slug?: string | null;
+    cta_label?: string | null;
     condition: string | null;
     warranty: string | null;
     in_stock: boolean | null;

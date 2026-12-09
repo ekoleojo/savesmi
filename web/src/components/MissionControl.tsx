@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   api,
   formatNgn,
+  type AffiliateRow,
   type AgentRow,
   type CampaignRow,
   type MessageRow,
@@ -15,7 +16,7 @@ import {
   type TrendRadar,
 } from "@/lib/api";
 
-type Tab = "today" | "inbox" | "trends" | "campaigns" | "agents" | "sources" | "catalogue" | "messages";
+type Tab = "today" | "inbox" | "affiliates" | "trends" | "campaigns" | "agents" | "sources" | "catalogue" | "messages";
 
 export default function MissionControl() {
   const [tab, setTab] = useState<Tab>("today");
@@ -25,6 +26,18 @@ export default function MissionControl() {
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [trends, setTrends] = useState<TrendRadar | null>(null);
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
+  const [affiliates, setAffiliates] = useState<AffiliateRow[]>([]);
+  const [affEdits, setAffEdits] = useState<Record<string, string>>({});
+  const [newAff, setNewAff] = useState({
+    product_title: "",
+    partner_name: "",
+    category_slug: "online-learning",
+    affiliate_url: "",
+    short_slug: "",
+    price_ngn: "350000",
+    cta_label: "Apply Now →",
+    commission_note: "",
+  });
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,13 +53,14 @@ export default function MissionControl() {
 
   const refresh = useCallback(async () => {
     try {
-      const [ov, pr, ag, sr, tr, cm, ms, pd] = await Promise.all([
+      const [ov, pr, ag, sr, tr, cm, af, ms, pd] = await Promise.all([
         api.overview(),
         api.proposals(),
         api.agents(),
         api.sources(),
         api.trends(),
         api.campaigns(),
+        api.affiliates(),
         api.messages(),
         api.products(),
       ]);
@@ -56,6 +70,14 @@ export default function MissionControl() {
       setSources(sr);
       setTrends(tr);
       setCampaigns(cm);
+      setAffiliates(af);
+      setAffEdits((prev) => {
+        const next = { ...prev };
+        for (const a of af) {
+          if (next[a.listing_id] === undefined) next[a.listing_id] = a.affiliate_url || "";
+        }
+        return next;
+      });
       setMessages(ms);
       setProducts(pd);
       setError(null);
@@ -212,6 +234,48 @@ export default function MissionControl() {
     }
   };
 
+  const handleSaveAffiliateUrl = async (listingId: string) => {
+    const url = (affEdits[listingId] || "").trim();
+    if (!url) return;
+    setBusy(`aff-${listingId}`);
+    try {
+      await api.updateAffiliate(listingId, { affiliate_url: url });
+      await refresh();
+      notify("Referral link updated live on savesmi.com");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Failed to update referral link");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleCreateAffiliate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy("new-aff");
+    try {
+      await api.createAffiliate({
+        ...newAff,
+        price_ngn: Number(newAff.price_ngn) || 100000,
+      });
+      setNewAff({
+        product_title: "",
+        partner_name: "",
+        category_slug: "online-learning",
+        affiliate_url: "",
+        short_slug: "",
+        price_ngn: "350000",
+        cta_label: "Apply Now →",
+        commission_note: "",
+      });
+      await refresh();
+      notify("Affiliate partner published live on savesmi.com");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to create affiliate partner");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const awaiting = proposals.filter((p) => p.state === "awaiting_founder");
   const spendPct = overview
     ? Math.min(100, (overview.budget.spend_today_usd / Math.max(0.01, overview.budget.daily_ceiling_usd)) * 100)
@@ -233,6 +297,9 @@ export default function MissionControl() {
             </button>
             <button id="tab-inbox" className={`nav-tab ${tab === "inbox" ? "active" : ""}`} onClick={() => setTab("inbox")}>
               Inbox{awaiting.length > 0 ? ` (${awaiting.length})` : ""}
+            </button>
+            <button id="tab-affiliates" className={`nav-tab ${tab === "affiliates" ? "active" : ""}`} onClick={() => setTab("affiliates")}>
+              Affiliates{affiliates.length > 0 ? ` (${affiliates.length})` : ""}
             </button>
             <button id="tab-trends" className={`nav-tab ${tab === "trends" ? "active" : ""}`} onClick={() => setTab("trends")}>
               Trend Radar
@@ -559,6 +626,192 @@ export default function MissionControl() {
                 })}
               </div>
             )}
+          </>
+        )}
+
+        {overview && tab === "affiliates" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Affiliates &amp; Referral Links</h1>
+                <p className="section-sub">
+                  Update referral URLs anytime without redeploying, track clicks by channel, and publish partner offers directly to savesmi.com.
+                </p>
+              </div>
+              <button className="btn btn-sm" onClick={refresh}>Refresh Clicks</button>
+            </div>
+
+            {affiliates.length === 0 ? (
+              <div className="card empty-state" style={{ marginBottom: 20 }}>
+                <h3>No affiliate partners yet</h3>
+                <p>Add your first referral partner below (e.g. Miva Open University).</p>
+              </div>
+            ) : (
+              <div className="stack" style={{ marginBottom: 24 }}>
+                {affiliates.map((a) => (
+                  <article key={a.listing_id} className="card">
+                    <div className="proposal-top">
+                      <div>
+                        <h2 style={{ fontSize: 18 }}>{a.product_title}</h2>
+                        <div className="meta-line">
+                          {a.partner_name} · {a.category_slug} ·{" "}
+                          <span className="mono">{formatNgn(a.price_ngn)}</span>
+                          {a.commission_note ? ` · ${a.commission_note}` : ""}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: "right" }}>
+                        <div className="kpi-value" style={{ fontSize: 22, marginTop: 0 }}>
+                          {a.clicks_total} clicks
+                        </div>
+                        <div className="kpi-foot">
+                          Today: <span className="mono">{a.clicks_today}</span> · 7d: <span className="mono">{a.clicks_7d}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <input
+                        aria-label={`Referral URL for ${a.partner_name}`}
+                        className="input mono"
+                        style={{ flex: 1, minWidth: 260, fontSize: 12.5 }}
+                        value={affEdits[a.listing_id] ?? a.affiliate_url ?? ""}
+                        onChange={(e) => setAffEdits((cur) => ({ ...cur, [a.listing_id]: e.target.value }))}
+                      />
+                      <button
+                        className="btn btn-primary btn-sm"
+                        disabled={busy === `aff-${a.listing_id}`}
+                        onClick={() => handleSaveAffiliateUrl(a.listing_id)}
+                      >
+                        {busy === `aff-${a.listing_id}` ? "Saving…" : "Update Referral Link"}
+                      </button>
+                      <Link
+                        href={`/products/${a.product_id}`}
+                        className="btn btn-sm"
+                        style={{ textDecoration: "none" }}
+                      >
+                        View Live Page →
+                      </Link>
+                    </div>
+
+                    <div className="meta-line" style={{ marginTop: 10 }}>
+                      {a.short_slug && (
+                        <>
+                          Branded short links:{" "}
+                          <span className="mono">savesmi.com/go/{a.short_slug}?src=whatsapp</span> ·{" "}
+                          <span className="mono">savesmi.com/go/{a.short_slug}?src=tiktok</span>
+                        </>
+                      )}
+                      {Object.keys(a.clicks_by_source || {}).length > 0 && (
+                        <>
+                          {" "}· Sources:{" "}
+                          <span className="mono">
+                            {Object.entries(a.clicks_by_source)
+                              .map(([k, v]) => `${k}:${v}`)
+                              .join(" · ")}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            <section className="card">
+              <h2 style={{ fontSize: 17, marginBottom: 12 }}>Add New Referral Partner</h2>
+              <form onSubmit={handleCreateAffiliate} className="calc-grid">
+                <label className="field">
+                  Product / Programme Title
+                  <input
+                    required
+                    className="input"
+                    placeholder="e.g. Miva Open University — Online BSc Degrees"
+                    value={newAff.product_title}
+                    onChange={(e) => setNewAff({ ...newAff, product_title: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  Partner Name
+                  <input
+                    required
+                    className="input"
+                    placeholder="e.g. Miva Open University"
+                    value={newAff.partner_name}
+                    onChange={(e) => setNewAff({ ...newAff, partner_name: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  Referral / Affiliate URL
+                  <input
+                    required
+                    type="url"
+                    className="input mono"
+                    placeholder="https://miva.edu.ng/apply?ref=..."
+                    value={newAff.affiliate_url}
+                    onChange={(e) => setNewAff({ ...newAff, affiliate_url: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  Short Link Slug (savesmi.com/go/slug)
+                  <input
+                    required
+                    className="input mono"
+                    placeholder="miva"
+                    value={newAff.short_slug}
+                    onChange={(e) => setNewAff({ ...newAff, short_slug: e.target.value.toLowerCase() })}
+                  />
+                </label>
+                <label className="field">
+                  Sector
+                  <select
+                    className="input"
+                    value={newAff.category_slug}
+                    onChange={(e) => setNewAff({ ...newAff, category_slug: e.target.value })}
+                  >
+                    <option value="online-learning">Online Learning &amp; Education</option>
+                    <option value="phones">Smartphones</option>
+                    <option value="solar-inverters">Solar &amp; Inverters</option>
+                    <option value="generators">Generators</option>
+                    <option value="laptops">Laptops</option>
+                    <option value="appliances">Home Appliances</option>
+                    <option value="internet-data">Internet &amp; 5G / Fibre</option>
+                  </select>
+                </label>
+                <label className="field">
+                  Starting Price / Tuition (₦)
+                  <input
+                    required
+                    type="number"
+                    className="input mono"
+                    value={newAff.price_ngn}
+                    onChange={(e) => setNewAff({ ...newAff, price_ngn: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  CTA Button Label
+                  <input
+                    required
+                    className="input"
+                    value={newAff.cta_label}
+                    onChange={(e) => setNewAff({ ...newAff, cta_label: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  Commission Note (internal)
+                  <input
+                    className="input"
+                    placeholder="e.g. Referral commission per enrolled student"
+                    value={newAff.commission_note}
+                    onChange={(e) => setNewAff({ ...newAff, commission_note: e.target.value })}
+                  />
+                </label>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <button type="submit" className="btn btn-primary" disabled={busy === "new-aff"}>
+                    {busy === "new-aff" ? "Publishing…" : "Publish Affiliate Partner to savesmi.com"}
+                  </button>
+                </div>
+              </form>
+            </section>
           </>
         )}
 

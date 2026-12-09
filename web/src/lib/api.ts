@@ -150,6 +150,23 @@ export interface CampaignRow {
   created_at: string;
 }
 
+export interface AffiliateRow {
+  listing_id: string;
+  product_id: string;
+  product_title: string;
+  category_slug: string | null;
+  partner_name: string;
+  affiliate_url: string | null;
+  short_slug: string | null;
+  cta_label: string | null;
+  commission_note: string | null;
+  price_ngn: number | null;
+  clicks_total: number;
+  clicks_today: number;
+  clicks_7d: number;
+  clicks_by_source: Record<string, number>;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -172,6 +189,29 @@ export const api = {
   sources: () => req<SourceRow[]>("/api/sources"),
   trends: () => req<TrendRadar>("/api/trends"),
   campaigns: () => req<CampaignRow[]>("/api/campaigns"),
+  affiliates: () => req<AffiliateRow[]>("/api/affiliates"),
+  createAffiliate: (payload: {
+    product_title: string;
+    partner_name: string;
+    category_slug: string;
+    affiliate_url: string;
+    short_slug: string;
+    price_ngn: number;
+    cta_label: string;
+    commission_note?: string;
+  }) =>
+    req<{ listing_id: string; product_id: string; short_slug: string }>("/api/affiliates", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateAffiliate: (
+    listingId: string,
+    payload: { affiliate_url?: string; cta_label?: string; commission_note?: string; price_ngn?: number },
+  ) =>
+    req<Record<string, unknown>>(`/api/affiliates/${listingId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   decide: (id: string, decision: "approve" | "reject" | "changes", reason?: string) =>
     req<{ proposal_id: string; state: string }>(`/api/proposals/${id}/decision`, {
       method: "POST",

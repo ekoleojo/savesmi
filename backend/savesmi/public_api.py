@@ -123,7 +123,8 @@ def public_product_detail(product_id: str) -> dict[str, Any]:
 
         listings = conn.execute(
             """
-            SELECT l.id, l.merchant, l.url, l.affiliate_url, l.condition, l.warranty, l.in_stock, l.last_seen,
+            SELECT l.id, l.merchant, l.url, l.affiliate_url, l.short_slug, l.cta_label,
+                   l.condition, l.warranty, l.in_stock, l.last_seen,
                    (SELECT pp.price_ngn FROM price_points pp
                     WHERE pp.listing_id = l.id ORDER BY pp.day DESC LIMIT 1) AS price_ngn
             FROM listings l
@@ -200,8 +201,9 @@ def create_price_alert(body: PriceAlertIn) -> dict[str, Any]:
 
 
 @router.get("/out/{listing_id}")
-def affiliate_redirect(listing_id: str, request: Request):
-    """Log an affiliate click and redirect to the merchant listing."""
+def affiliate_redirect(listing_id: str, request: Request, src: str = "product_page"):
+    """Log an affiliate click with source attribution and redirect to the referral/merchant URL."""
+    clean_src = (src or "product_page").strip()[:40]
     with tx() as conn:
         row = conn.execute(
             "SELECT id, product_id, merchant, url, affiliate_url FROM listings WHERE id = %s",
@@ -211,9 +213,29 @@ def affiliate_redirect(listing_id: str, request: Request):
             raise HTTPException(status_code=404, detail="Listing not found")
         dest = row["affiliate_url"] or row["url"]
         conn.execute(
-            "INSERT INTO affiliate_clicks (product_id, listing_id, merchant, destination_url, referrer) "
-            "VALUES (%s, %s, %s, %s, %s)",
-            (row["product_id"], row["id"], row["merchant"], dest, request.headers.get("referer")),
+            "INSERT INTO affiliate_clicks (product_id, listing_id, merchant, destination_url, referrer, source) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (row["product_id"], row["id"], row["merchant"], dest, request.headers.get("referer"), clean_src),
+        )
+    return RedirectResponse(url=dest, status_code=status.HTTP_302_FOUND)
+
+
+@router.get("/go/{slug}")
+def short_link_redirect(slug: str, request: Request, src: str = "short_link"):
+    """Branded short link (e.g. savesmi.com/go/miva?src=whatsapp) -> logs click and 302 redirects."""
+    clean_src = (src or "short_link").strip()[:40]
+    with tx() as conn:
+        row = conn.execute(
+            "SELECT id, product_id, merchant, url, affiliate_url FROM listings WHERE short_slug = %s",
+            (slug.lower().strip(),),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Short link not found")
+        dest = row["affiliate_url"] or row["url"]
+        conn.execute(
+            "INSERT INTO affiliate_clicks (product_id, listing_id, merchant, destination_url, referrer, source) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (row["product_id"], row["id"], row["merchant"], dest, request.headers.get("referer"), clean_src),
         )
     return RedirectResponse(url=dest, status_code=status.HTTP_302_FOUND)
 
