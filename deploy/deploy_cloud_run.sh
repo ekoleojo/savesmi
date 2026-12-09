@@ -1,47 +1,21 @@
 #!/usr/bin/env bash
-# Deploy Savesmi backend + web to Cloud Run (savesmi-prod, europe-west1) and register @savesmibot webhook.
+# Deploy Savesmi backend + web to Cloud Run (savesmi-prod, europe-west1) via local Docker + Artifact Registry.
 set -euo pipefail
 
 PROJECT_ID="${GCP_PROJECT:-savesmi-prod}"
 REGION="${GCP_REGION:-europe-west1}"
 REPO="savesmi"
 SA="savesmi-agent-runtime@${PROJECT_ID}.iam.gserviceaccount.com"
+REGISTRY="${REGION}-docker.pkg.dev"
 
 echo "==> Targeting project=${PROJECT_ID} region=${REGION}"
 gcloud config set project "${PROJECT_ID}" --quiet
+gcloud auth configure-docker "${REGISTRY}" --quiet
 
-echo "==> Enabling required APIs"
-gcloud services enable \
-  run.googleapis.com \
-  artifactregistry.googleapis.com \
-  cloudbuild.googleapis.com \
-  secretmanager.googleapis.com \
-  cloudscheduler.googleapis.com \
-  --quiet
-
-echo "==> Ensuring Artifact Registry repo '${REPO}'"
-gcloud artifacts repositories describe "${REPO}" --location="${REGION}" >/dev/null 2>&1 || \
-  gcloud artifacts repositories create "${REPO}" --repository-format=docker --location="${REGION}" --quiet
-
-ensure_secret() {
-  local name="$1"
-  local val="$2"
-  gcloud secrets describe "${name}" >/dev/null 2>&1 || \
-    gcloud secrets create "${name}" --replication-policy="automatic" --quiet
-  printf '%s' "${val}" | gcloud secrets versions add "${name}" --data-file=- --quiet >/dev/null
-  gcloud secrets add-iam-policy-binding "${name}" \
-    --member="serviceAccount:${SA}" \
-    --role="roles/secretmanager.secretAccessor" --quiet >/dev/null
-}
-
-echo "==> Syncing secrets to Secret Manager"
-ensure_secret "savesmi-neon-database-url" "${DATABASE_URL}"
-ensure_secret "savesmi-gemini-api-key" "${SAVESMI_GEMINI_RAW_KEY}"
-ensure_secret "savesmi-telegram-bot-token" "${TELEGRAM_BOT_TOKEN}"
-
-API_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/savesmi-api:latest"
-echo "==> Building savesmi-api container"
-gcloud builds submit backend --tag "${API_IMAGE}" --quiet
+API_IMAGE="${REGISTRY}/${PROJECT_ID}/${REPO}/savesmi-api:latest"
+echo "==> Building & pushing ${API_IMAGE}"
+docker build -q -t "${API_IMAGE}" backend
+docker push -q "${API_IMAGE}"
 
 echo "==> Deploying savesmi-api to Cloud Run (scale-to-zero, max 2 instances)"
 gcloud run deploy savesmi-api \
@@ -65,16 +39,10 @@ curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" 
   -d "url=${API_URL}/api/webhooks/telegram"
 echo ""
 
-WEB_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/savesmi-web:latest"
-echo "==> Building savesmi-web container pointed at ${API_URL}"
-gcloud builds submit web \
-  --config <(cat <<EOF
-steps:
-- name: 'gcr.io/cloud-builders/docker'
-  args: ['build', '--build-arg', 'SAVESMI_API_URL=${API_URL}', '-t', '${WEB_IMAGE}', '.']
-images: ['${WEB_IMAGE}']
-EOF
-) --quiet
+WEB_IMAGE="${REGISTRY}/${PROJECT_ID}/${REPO}/savesmi-web:latest"
+echo "==> Building & pushing ${WEB_IMAGE} (pointing at ${API_URL})"
+docker build -q --build-arg "SAVESMI_API_URL=${API_URL}" -t "${WEB_IMAGE}" web
+docker push -q "${WEB_IMAGE}"
 
 echo "==> Deploying savesmi-web to Cloud Run (scale-to-zero, max 2 instances)"
 gcloud run deploy savesmi-web \
@@ -90,4 +58,3 @@ gcloud run deploy savesmi-web \
 
 WEB_URL=$(gcloud run services describe savesmi-web --region "${REGION}" --format='value(status.url)')
 echo "==> savesmi-web live at: ${WEB_URL}"
-echo "==> Done! Map custom domain savesmi.com in Cloud Run -> Manage Custom Domains."
