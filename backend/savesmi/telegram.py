@@ -176,6 +176,18 @@ def handle_update(conn: psycopg.Connection, update: dict[str, Any]) -> dict[str,
     return {"ok": True, "reply": "ignored"}
 
 
+def answer_callback(callback_query_id: str, text: str) -> bool:
+    token = get_settings().telegram_bot_token
+    if not token:
+        return False
+    resp = httpx.post(
+        f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+        json={"callback_query_id": callback_query_id, "text": text[:180]},
+        timeout=10,
+    )
+    return resp.status_code == 200
+
+
 def send_message(chat_id: int, text: str, reply_markup: dict | None = None) -> bool:
     """Send a Telegram message if TELEGRAM_BOT_TOKEN is configured; otherwise no-op."""
     token = get_settings().telegram_bot_token
@@ -186,3 +198,23 @@ def send_message(chat_id: int, text: str, reply_markup: dict | None = None) -> b
         body["reply_markup"] = reply_markup
     resp = httpx.post(f"https://api.telegram.org/bot{token}/sendMessage", json=body, timeout=10)
     return resp.status_code == 200
+
+
+def reply_to_update(update: dict[str, Any], result: dict[str, Any]) -> None:
+    """Send live confirmation back to Telegram after handling a webhook update."""
+    reply = result.get("reply")
+    if not reply or reply == "ignored":
+        return
+    cb = update.get("callback_query")
+    if cb:
+        if cb.get("id"):
+            answer_callback(str(cb["id"]), reply)
+        chat_id = (cb.get("message") or {}).get("chat", {}).get("id") or cb.get("from", {}).get("id")
+        if chat_id:
+            send_message(int(chat_id), reply)
+        return
+    msg = update.get("message")
+    if msg:
+        chat_id = (msg.get("chat") or {}).get("id")
+        if chat_id:
+            send_message(int(chat_id), reply)

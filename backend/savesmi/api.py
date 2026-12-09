@@ -499,6 +499,7 @@ def create_app() -> FastAPI:
             res = telegram.handle_update(conn, update)
         if settings.bus_backend == "local":
             bus.drain_local()
+        telegram.reply_to_update(update, res)
         return res
 
     return app
