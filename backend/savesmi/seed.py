@@ -58,7 +58,7 @@ AGENTS = [
     ("agent.product_manager", "Product Manager", "Operations", "Publishes & manages live products",
      "fast", ["decision.made"], 0.15, "Weekly + on approval", "active"),
     ("agent.concierge", "Concierge", "Operations", "Consumer 'Ask Savesmi' (Phase 3)",
-     "fast", [], 0.20, "On demand (capped)", "paused"),
+     "fast", [], 0.20, "On demand (capped 200/day)", "active"),
 ]
 
 LAUNCH_CATEGORIES = [

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
@@ -254,6 +255,9 @@ export default function MissionControl() {
           </nav>
 
           <div className="topbar-right">
+            <Link href="/" className="nav-tab" style={{ textDecoration: "none" }}>
+              Storefront →
+            </Link>
             {overview && (
               <span className="user-meta">
                 {overview.principal.email} · {overview.principal.role}

@@ -74,6 +74,10 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    from .public_api import router as public_router
+
+    app.include_router(public_router)
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         with tx() as conn:

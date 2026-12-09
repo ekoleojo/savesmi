@@ -72,8 +72,9 @@ def test_full_agent_round_trip_and_publish():
         assessments = conn.execute(
             "SELECT * FROM assessments WHERE proposal_id = %s", (prop["id"],)
         ).fetchall()
-        assert len(assessments) == 1
-        assert assessments[0]["result"]["recommendation"] == "approve"
+        approval_assessments = [a for a in assessments if a["kind"] == "approval"]
+        assert len(approval_assessments) == 1
+        assert approval_assessments[0]["result"]["recommendation"] == "approve"
 
     # Founder approves via API -> Product Manager publishes it to live products.
     client = TestClient(create_app())

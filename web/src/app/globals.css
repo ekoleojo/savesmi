@@ -493,3 +493,223 @@ tr:last-child td {
   color: var(--ink);
   background: var(--surface);
 }
+
+
+/* --- Phase 3 Public Storefront (savesmi.com) --- */
+.pub-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.pub-header-inner {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 0 20px;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pub-nav {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.pub-link {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+.pub-link:hover {
+  color: var(--emerald);
+}
+
+.hero {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 44px 20px 38px;
+}
+
+.hero-inner {
+  max-width: 1160px;
+  margin: 0 auto;
+}
+
+.hero h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.15;
+  color: var(--ink);
+  max-width: 680px;
+}
+
+.hero-sub {
+  margin: 12px 0 22px;
+  color: var(--muted);
+  font-size: 16px;
+  max-width: 620px;
+}
+
+.search-bar {
+  display: flex;
+  gap: 8px;
+  max-width: 580px;
+}
+
+.search-bar .input {
+  flex: 1;
+  padding: 10px 14px;
+  font-size: 15px;
+}
+
+.fx-strip {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--subtle);
+}
+
+.cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+  margin-bottom: 30px;
+}
+
+.cat-btn {
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 13px 14px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.cat-btn:hover {
+  border-color: var(--emerald);
+}
+
+.cat-btn.active {
+  border-color: var(--emerald);
+  background: var(--emerald-soft);
+}
+
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
+}
+
+.product-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: border-color 140ms ease;
+}
+
+.product-card:hover {
+  border-color: var(--border-strong);
+}
+
+.price-lg {
+  font-family: var(--font-mono), monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.verdict-buy {
+  color: var(--emerald);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.verdict-wait {
+  color: var(--gold);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.compare-tray {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 18px;
+  z-index: 40;
+  background: var(--ink);
+  color: #ffffff;
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  max-width: calc(100vw - 24px);
+  flex-wrap: wrap;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.modal-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  max-width: 920px;
+  width: 100%;
+  max-height: 85vh;
+  overflow: auto;
+  padding: 22px 24px;
+}
+
+.calc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.calc-result {
+  background: var(--emerald-soft);
+  border: 1px solid #a7f3d0;
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-top: 14px;
+  font-size: 13.5px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.concierge-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 22px;
+}
