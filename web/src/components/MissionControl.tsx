@@ -8,6 +8,7 @@ import {
   clearSessionToken,
   formatNgn,
   setSessionToken,
+  type AffiliateOpportunityRow,
   type AffiliateRow,
   type AgentRow,
   type CampaignRow,
@@ -35,6 +36,8 @@ export default function MissionControl() {
   const [trends, setTrends] = useState<TrendRadar | null>(null);
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
   const [affiliates, setAffiliates] = useState<AffiliateRow[]>([]);
+  const [opportunities, setOpportunities] = useState<AffiliateOpportunityRow[]>([]);
+  const [oppUrls, setOppUrls] = useState<Record<string, string>>({});
   const [affEdits, setAffEdits] = useState<Record<string, string>>({});
   const [newAff, setNewAff] = useState({
     product_title: "",
@@ -61,7 +64,7 @@ export default function MissionControl() {
 
   const refresh = useCallback(async () => {
     try {
-      const [ov, pr, ag, sr, tr, cm, af, ms, pd] = await Promise.all([
+      const [ov, pr, ag, sr, tr, cm, af, op, ms, pd] = await Promise.all([
         api.overview(),
         api.proposals(),
         api.agents(),
@@ -69,6 +72,7 @@ export default function MissionControl() {
         api.trends(),
         api.campaigns(),
         api.affiliates(),
+        api.affiliateOpportunities(),
         api.messages(),
         api.products(),
       ]);
@@ -80,6 +84,7 @@ export default function MissionControl() {
       setTrends(tr);
       setCampaigns(cm);
       setAffiliates(af);
+      setOpportunities(op);
       setAffEdits((prev) => {
         const next = { ...prev };
         for (const a of af) {
@@ -740,10 +745,30 @@ export default function MissionControl() {
               <div>
                 <h1>Affiliates &amp; Referral Links</h1>
                 <p className="section-sub">
-                  Update referral URLs anytime without redeploying, track clicks by channel, and publish partner offers directly to savesmi.com.
+                  Update referral URLs anytime without redeploying, track clicks by channel, and activate AI-discovered Nigerian &amp; diaspora programmes.
                 </p>
               </div>
-              <button className="btn btn-sm" onClick={refresh}>Refresh Clicks</button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  className="btn btn-primary btn-sm"
+                  disabled={busy === "aff-scout" || overview.budget.kill_switch}
+                  onClick={async () => {
+                    setBusy("aff-scout");
+                    try {
+                      const res = await api.runAffiliateScout();
+                      await refresh();
+                      notify(`Affiliate Scout: ${res.added} new opportunities found`);
+                    } catch (e) {
+                      notify(e instanceof Error ? e.message : "Affiliate Scout failed");
+                    } finally {
+                      setBusy(null);
+                    }
+                  }}
+                >
+                  {busy === "aff-scout" ? "Scouting…" : "Run Affiliate Scout"}
+                </button>
+                <button className="btn btn-sm" onClick={refresh}>Refresh Clicks</button>
+              </div>
             </div>
 
             {affiliates.length === 0 ? (
@@ -820,6 +845,92 @@ export default function MissionControl() {
                   </article>
                 ))}
               </div>
+            )}
+
+            {opportunities.filter((o) => o.status !== "active").length > 0 && (
+              <section style={{ marginBottom: 24 }}>
+                <div className="section-head" style={{ marginBottom: 12 }}>
+                  <div>
+                    <h2 style={{ fontSize: 18 }}>
+                      Discovered Opportunities ({opportunities.filter((o) => o.status !== "active").length})
+                    </h2>
+                    <p className="section-sub">
+                      Scored by Affiliate Scout. Step 1: sign up at the brand. Step 2: paste your personal referral URL to publish live on savesmi.com.
+                    </p>
+                  </div>
+                </div>
+                <div className="stack">
+                  {opportunities
+                    .filter((o) => o.status !== "active")
+                    .map((o) => (
+                      <article key={o.id} className="card">
+                        <div className="proposal-top">
+                          <div>
+                            <h3 style={{ fontSize: 16 }}>{o.program_name}</h3>
+                            <div className="meta-line">
+                              {o.brand} · {o.category_slug} · <strong className="good-text">{o.commission_summary}</strong>
+                            </div>
+                            {o.reasoning && (
+                              <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--muted)" }}>{o.reasoning}</p>
+                            )}
+                          </div>
+                          <div style={{ textAlign: "right" }}>
+                            <div className="mono" style={{ fontWeight: 600, fontSize: 16, color: "var(--emerald)" }}>
+                              {o.fit_score}/100
+                            </div>
+                            <div className="meta-line" style={{ marginTop: 2 }}>/go/{o.slug}</div>
+                          </div>
+                        </div>
+
+                        <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                          <a
+                            href={o.signup_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-sm"
+                            style={{ textDecoration: "none" }}
+                          >
+                            1. Join {o.brand} →
+                          </a>
+                          <input
+                            className="input mono"
+                            style={{ flex: 1, minWidth: 240, fontSize: 12.5 }}
+                            placeholder={`2. Paste your ${o.brand} referral URL here…`}
+                            value={oppUrls[o.id] || ""}
+                            onChange={(e) => setOppUrls((cur) => ({ ...cur, [o.id]: e.target.value }))}
+                          />
+                          <button
+                            className="btn btn-primary btn-sm"
+                            disabled={!oppUrls[o.id]?.trim() || busy === `act-${o.id}`}
+                            onClick={async () => {
+                              setBusy(`act-${o.id}`);
+                              try {
+                                const res = await api.activateOpportunity(o.id, oppUrls[o.id].trim());
+                                await refresh();
+                                notify(`${o.brand} is LIVE at savesmi.com/go/${res.short_slug}`);
+                              } catch (e) {
+                                notify(e instanceof Error ? e.message : "Activation failed");
+                              } finally {
+                                setBusy(null);
+                              }
+                            }}
+                          >
+                            {busy === `act-${o.id}` ? "Publishing…" : "Publish Live"}
+                          </button>
+                          <button
+                            className="btn btn-ghost-danger btn-sm"
+                            onClick={async () => {
+                              await api.dismissOpportunity(o.id);
+                              await refresh();
+                            }}
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                </div>
+              </section>
             )}
 
             <section className="card">

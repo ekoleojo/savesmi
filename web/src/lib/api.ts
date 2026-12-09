@@ -167,6 +167,21 @@ export interface AffiliateRow {
   clicks_by_source: Record<string, number>;
 }
 
+export interface AffiliateOpportunityRow {
+  id: string;
+  slug: string;
+  brand: string;
+  program_name: string;
+  category_slug: string | null;
+  signup_url: string;
+  commission_summary: string;
+  payout_currency: string;
+  payout_type: string;
+  fit_score: number;
+  reasoning: string | null;
+  status: "new" | "applied" | "active" | "dismissed";
+}
+
 const SESSION_KEY = "savesmi_control_session";
 
 export function getSessionToken(): string | null {
@@ -229,6 +244,21 @@ export const api = {
   trends: () => req<TrendRadar>("/api/trends"),
   campaigns: () => req<CampaignRow[]>("/api/campaigns"),
   affiliates: () => req<AffiliateRow[]>("/api/affiliates"),
+  affiliateOpportunities: () => req<AffiliateOpportunityRow[]>("/api/affiliates/opportunities"),
+  runAffiliateScout: () =>
+    req<{ ok: boolean; added: number; skipped: number; telegram_sent: number }>("/api/runs/affiliate-scout", {
+      method: "POST",
+    }),
+  activateOpportunity: (oppId: string, affiliateUrl: string) =>
+    req<{ listing_id: string; product_id: string; short_slug: string }>(
+      `/api/affiliates/opportunities/${oppId}/activate`,
+      { method: "POST", body: JSON.stringify({ affiliate_url: affiliateUrl }) },
+    ),
+  dismissOpportunity: (oppId: string) =>
+    req<Record<string, unknown>>(`/api/affiliates/opportunities/${oppId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "dismissed" }),
+    }),
   createAffiliate: (payload: {
     product_title: string;
     partner_name: string;

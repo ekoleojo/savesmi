@@ -59,6 +59,8 @@ AGENTS = [
      "fast", ["decision.made"], 0.15, "Weekly + on approval", "active"),
     ("agent.concierge", "Concierge", "Operations", "Consumer 'Ask Savesmi' (Phase 3)",
      "fast", [], 0.20, "On demand (capped 200/day)", "active"),
+    ("agent.affiliate_scout", "Affiliate Scout", "Market Intelligence", "Discovers high-payout NG/diaspora referral programmes",
+     "fast", [], 0.05, "Sunday 04:00 WAT weekly", "active"),
 ]
 
 LAUNCH_CATEGORIES = [

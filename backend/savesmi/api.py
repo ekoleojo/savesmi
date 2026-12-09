@@ -83,6 +83,16 @@ class AffiliatePatchIn(BaseModel):
     price_ngn: int | None = Field(default=None, gt=0, le=500_000_000)
 
 
+class OpportunityActivateIn(BaseModel):
+    affiliate_url: str = Field(min_length=8, max_length=600)
+    price_ngn: int = Field(default=100000, gt=0, le=500_000_000)
+    cta_label: str | None = Field(default=None, max_length=80)
+
+
+class OpportunityPatchIn(BaseModel):
+    status: str = Field(pattern="^(new|applied|dismissed)$")
+
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -640,6 +650,79 @@ def create_app() -> FastAPI:
                 f"Affiliate {listing_id} referral link updated by {owner.email}",
             )
             return conn.execute("SELECT * FROM listings WHERE id = %s", (listing_id,)).fetchone()
+
+    # --- Affiliate Scout & Discovered Opportunities ---
+
+    @app.get("/api/affiliates/opportunities")
+    def list_affiliate_opportunities(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
+        with tx() as conn:
+            return conn.execute(
+                "SELECT * FROM affiliate_opportunities WHERE status <> 'dismissed' "
+                "ORDER BY CASE status WHEN 'new' THEN 1 WHEN 'applied' THEN 2 ELSE 3 END, fit_score DESC"
+            ).fetchall()
+
+    @app.post("/api/runs/affiliate-scout")
+    def trigger_affiliate_scout(_: Principal = Depends(require_owner)) -> dict[str, Any]:
+        from .scouts.affiliates import run_affiliate_scout
+
+        with tx() as conn:
+            try:
+                return run_affiliate_scout(conn, send_telegram=True)
+            except guardian.GuardianBlock as exc:
+                raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc))
+
+    @app.post("/api/affiliates/opportunities/{opp_id}/activate")
+    def activate_opportunity(
+        opp_id: str,
+        body: OpportunityActivateIn,
+        owner: Principal = Depends(require_owner),
+    ) -> dict[str, Any]:
+        with tx() as conn:
+            opp = conn.execute("SELECT * FROM affiliate_opportunities WHERE id = %s", (opp_id,)).fetchone()
+            if not opp:
+                raise HTTPException(status_code=404, detail="Opportunity not found")
+
+        created = create_affiliate(
+            AffiliateCreateIn(
+                product_title=opp["program_name"],
+                partner_name=opp["brand"],
+                category_slug=opp["category_slug"] or "finance-remittance",
+                affiliate_url=body.affiliate_url,
+                short_slug=opp["slug"],
+                price_ngn=body.price_ngn,
+                cta_label=body.cta_label or f"Sign Up at {opp['brand']} →",
+                commission_note=opp["commission_summary"],
+                warranty_or_note="Verified Partner",
+                specs={
+                    "commission": opp["commission_summary"],
+                    "payout_currency": opp["payout_currency"],
+                    "why_savesmi": opp["reasoning"] or "",
+                },
+            ),
+            owner=owner,
+        )
+        with tx() as conn:
+            conn.execute(
+                "UPDATE affiliate_opportunities SET status = 'active', listing_id = %s, updated_at = now() WHERE id = %s",
+                (created["listing_id"], opp_id),
+            )
+        return created
+
+    @app.patch("/api/affiliates/opportunities/{opp_id}")
+    def patch_opportunity(
+        opp_id: str,
+        body: OpportunityPatchIn,
+        _: Principal = Depends(require_owner),
+    ) -> dict[str, Any]:
+        with tx() as conn:
+            row = conn.execute("SELECT id FROM affiliate_opportunities WHERE id = %s", (opp_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Opportunity not found")
+            conn.execute(
+                "UPDATE affiliate_opportunities SET status = %s, updated_at = now() WHERE id = %s",
+                (body.status, opp_id),
+            )
+            return conn.execute("SELECT * FROM affiliate_opportunities WHERE id = %s", (opp_id,)).fetchone()
 
     # --- Internal Pub/Sub push endpoint (for Cloud Run deployment) ---
 
