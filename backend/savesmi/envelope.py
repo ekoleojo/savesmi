@@ -22,9 +22,11 @@ MESSAGE_TYPES: frozenset[str] = frozenset(
         "signal.detected",
         "proposal.created",
         "proposal.recommendation",
+        "proposal.forecast",
         "proposal.revise",
         "decision.made",
         "product.published",
+        "campaign.drafted",
         "brief.daily",
         "guardian.alert",
     }

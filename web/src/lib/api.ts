@@ -54,6 +54,13 @@ export interface Proposal {
       recommendation?: string;
       reasons?: string[];
       risks?: string[];
+      opportunity_score?: number;
+      verdict?: string;
+      verdict_summary?: string;
+      demand_30d_outlook?: string;
+      price_outlook?: string;
+      fx_sensitivity?: string;
+      ai_assisted?: boolean;
     };
   }>;
 }
@@ -104,6 +111,45 @@ export interface SourceRow {
   crawl_policy: { max_pages_per_day?: number; delay_seconds?: number };
 }
 
+export interface TrendRadar {
+  macro: {
+    day: string;
+    usd_ngn_official: number;
+    pct_change_7d: number;
+    notes: string | null;
+  } | null;
+  signals: Array<{
+    id: string;
+    kind: string;
+    title: string;
+    category_hint: string | null;
+    strength: number;
+    region: string | null;
+    detected_by: string;
+    created_at: string;
+  }>;
+  by_category: Array<{ category: string; count: number; avg_strength: number }>;
+}
+
+export interface CampaignRow {
+  id: string;
+  proposal_id: string | null;
+  title: string;
+  category_slug: string | null;
+  channels: string[];
+  budget_ngn: number;
+  timing_note: string | null;
+  status: string;
+  copy_drafts: {
+    whatsapp?: string;
+    tiktok_hook?: string;
+    x_post?: string;
+    seo_title?: string;
+    seo_description?: string;
+  };
+  created_at: string;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -124,10 +170,16 @@ export const api = {
   messages: () => req<MessageRow[]>("/api/messages?limit=40"),
   products: () => req<ProductRow[]>("/api/products"),
   sources: () => req<SourceRow[]>("/api/sources"),
+  trends: () => req<TrendRadar>("/api/trends"),
+  campaigns: () => req<CampaignRow[]>("/api/campaigns"),
   decide: (id: string, decision: "approve" | "reject" | "changes", reason?: string) =>
     req<{ proposal_id: string; state: string }>(`/api/proposals/${id}/decision`, {
       method: "POST",
       body: JSON.stringify({ decision, reason }),
+    }),
+  analyse: (id: string) =>
+    req<{ proposal_id: string; opportunity_score: number; verdict: string }>(`/api/proposals/${id}/analyse`, {
+      method: "POST",
     }),
   runDemo: (sampleIndex: number) =>
     req<{ signal_id: string; title: string; messages_delivered: number }>("/api/runs/demo", {
@@ -137,6 +189,10 @@ export const api = {
   runNightly: () => req<Record<string, unknown>>("/api/runs/nightly", { method: "POST" }),
   runSearchScout: () =>
     req<{ ok: boolean; checked?: number; signals: number; error?: string }>("/api/runs/search-scout", {
+      method: "POST",
+    }),
+  runMacroScout: () =>
+    req<{ ok: boolean; usd_ngn?: number; pct_change_7d?: number; error?: string }>("/api/runs/macro-scout", {
       method: "POST",
     }),
   sendDigest: () =>

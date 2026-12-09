@@ -28,9 +28,14 @@ def principal_from_telegram(conn: psycopg.Connection, telegram_user_id: int) -> 
     )
 
 
-def format_proposal_card(proposal: dict, assessment: dict | None = None) -> tuple[str, dict]:
+def format_proposal_card(
+    proposal: dict,
+    assessment: dict | None = None,
+    forecast: dict | None = None,
+) -> tuple[str, dict]:
     p = proposal.get("payload") or {}
     rec = (assessment or {}).get("result") or {}
+    fc = (forecast or {}).get("result") or {}
     lines = [
         f"*{proposal['id']}* — {proposal['title']}",
         f"Category: `{proposal.get('category_slug') or '—'}` · Risk: {proposal['risk_score']}/100",
@@ -47,6 +52,11 @@ def format_proposal_card(proposal: dict, assessment: dict | None = None) -> tupl
             lines.append(f"  + {r}")
         for r in rec.get("risks", [])[:2]:
             lines.append(f"  ! {r}")
+    if fc:
+        verdict = str(fc.get("verdict", "neutral")).replace("_", " ").upper()
+        lines.append(f"Analyst: *{fc.get('opportunity_score', '?')}/100* · Verdict: *{verdict}*")
+        if fc.get("verdict_summary"):
+            lines.append(f"  {fc['verdict_summary']}")
 
     keyboard = {
         "inline_keyboard": [[
@@ -89,7 +99,12 @@ def build_digest(conn: psycopg.Connection, top_n: int = 5) -> dict[str, Any]:
             "ORDER BY created_at DESC LIMIT 1",
             (prop["id"],),
         ).fetchone()
-        text, kb = format_proposal_card(prop, assessment)
+        forecast = conn.execute(
+            "SELECT result, confidence FROM assessments WHERE proposal_id = %s AND kind = 'forecast' "
+            "ORDER BY created_at DESC LIMIT 1",
+            (prop["id"],),
+        ).fetchone()
+        text, kb = format_proposal_card(prop, assessment, forecast)
         cards.append({"proposal_id": prop["id"], "text": text, "reply_markup": kb})
 
     return {"header": header, "total_pending": total_pending, "cards": cards}

@@ -415,6 +415,63 @@ def create_app() -> FastAPI:
         with tx() as conn:
             return telegram.send_digest(conn)
 
+    # --- Phase 2: Trend Radar, Macro & FX, Campaigns, On-demand Analyst ---
+
+    @app.get("/api/trends")
+    def get_trends(_: Principal = Depends(get_principal)) -> dict[str, Any]:
+        from .scouts.macro import latest_macro
+
+        with tx() as conn:
+            macro = latest_macro(conn)
+            signals = conn.execute(
+                "SELECT id, kind, entity_key, title, category_hint, strength, region, detected_by, created_at "
+                "FROM signals ORDER BY created_at DESC LIMIT 50"
+            ).fetchall()
+            by_category = conn.execute(
+                "SELECT COALESCE(category_hint, 'other') AS category, COUNT(*) AS count, "
+                "ROUND(AVG(strength), 1) AS avg_strength "
+                "FROM signals WHERE created_at > now() - interval '14 days' "
+                "GROUP BY 1 ORDER BY count DESC, avg_strength DESC"
+            ).fetchall()
+        return {"macro": macro, "signals": signals, "by_category": by_category}
+
+    @app.get("/api/campaigns")
+    def list_campaigns(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
+        with tx() as conn:
+            return conn.execute(
+                "SELECT * FROM campaigns ORDER BY created_at DESC LIMIT 50"
+            ).fetchall()
+
+    @app.post("/api/runs/macro-scout")
+    def trigger_macro_scout(_: Principal = Depends(require_owner)) -> dict[str, Any]:
+        from .scouts.macro import run_macro_scout
+
+        with tx() as conn:
+            try:
+                res = run_macro_scout(conn)
+            except guardian.GuardianBlock as exc:
+                raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc))
+        if settings.bus_backend == "local":
+            bus.drain_local()
+        return res
+
+    @app.post("/api/proposals/{proposal_id}/analyse")
+    def trigger_analyse(
+        proposal_id: str,
+        force_ai: bool = True,
+        _: Principal = Depends(require_owner),
+    ) -> dict[str, Any]:
+        from .intelligence import analyse_proposal
+
+        with tx() as conn:
+            try:
+                out = analyse_proposal(conn, proposal_id, force_ai=force_ai)
+            except guardian.GuardianBlock as exc:
+                raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc))
+            except ValueError as exc:
+                raise HTTPException(status_code=404, detail=str(exc))
+        return {"proposal_id": proposal_id, **out["result"]}
+
     # --- Internal Pub/Sub push endpoint (for Cloud Run deployment) ---
 
     @app.post("/api/internal/pubsub")

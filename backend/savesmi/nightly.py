@@ -7,6 +7,7 @@ from typing import Any
 
 from . import bus, guardian, telegram
 from .db import tx
+from .scouts.macro import run_macro_scout
 from .scouts.marketplace import scout_source
 from .scouts.price_tracker import run_price_tracker
 from .scouts.search import run_search_scout
@@ -15,12 +16,21 @@ log = logging.getLogger("savesmi.nightly")
 
 
 def run_nightly_pipeline(*, send_telegram: bool = True) -> dict[str, Any]:
-    """Execute the Budget Mode batch: Scouts -> Price Tracker -> Drain Bus -> Morning Brief."""
-    summary: dict[str, Any] = {"marketplace": [], "search": None, "price_tracker": None, "bus_delivered": 0, "digest": None}
+    """Execute the Budget Mode batch: Macro/FX -> Scouts -> Price Tracker -> Drain Bus -> Morning Brief."""
+    summary: dict[str, Any] = {
+        "macro": None, "marketplace": [], "search": None,
+        "price_tracker": None, "bus_delivered": 0, "digest": None,
+    }
 
     with tx() as conn:
         if guardian.get_setting(conn, "kill_switch"):
             return {"skipped": "kill_switch_on"}
+
+        # 0. Macro & FX snapshot first so Analyst has today's ₦/USD rate.
+        try:
+            summary["macro"] = run_macro_scout(conn)
+        except guardian.GuardianBlock as exc:
+            summary["macro"] = {"blocked": str(exc)}
 
         # 1. Allow-listed marketplace sources (excluding demo).
         sources = conn.execute(

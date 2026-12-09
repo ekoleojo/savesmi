@@ -5,14 +5,16 @@ import {
   api,
   formatNgn,
   type AgentRow,
+  type CampaignRow,
   type MessageRow,
   type Overview,
   type ProductRow,
   type Proposal,
   type SourceRow,
+  type TrendRadar,
 } from "@/lib/api";
 
-type Tab = "today" | "inbox" | "agents" | "sources" | "catalogue" | "messages";
+type Tab = "today" | "inbox" | "trends" | "campaigns" | "agents" | "sources" | "catalogue" | "messages";
 
 export default function MissionControl() {
   const [tab, setTab] = useState<Tab>("today");
@@ -20,6 +22,8 @@ export default function MissionControl() {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [agents, setAgents] = useState<AgentRow[]>([]);
   const [sources, setSources] = useState<SourceRow[]>([]);
+  const [trends, setTrends] = useState<TrendRadar | null>(null);
+  const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,11 +39,13 @@ export default function MissionControl() {
 
   const refresh = useCallback(async () => {
     try {
-      const [ov, pr, ag, sr, ms, pd] = await Promise.all([
+      const [ov, pr, ag, sr, tr, cm, ms, pd] = await Promise.all([
         api.overview(),
         api.proposals(),
         api.agents(),
         api.sources(),
+        api.trends(),
+        api.campaigns(),
         api.messages(),
         api.products(),
       ]);
@@ -47,6 +53,8 @@ export default function MissionControl() {
       setProposals(pr);
       setAgents(ag);
       setSources(sr);
+      setTrends(tr);
+      setCampaigns(cm);
       setMessages(ms);
       setProducts(pd);
       setError(null);
@@ -97,6 +105,36 @@ export default function MissionControl() {
       notify(res.ok ? `Search Scout: ${res.signals} matching Nigerian trends` : `Search Scout: ${res.error}`);
     } catch (e) {
       notify(e instanceof Error ? e.message : "Search Scout failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleMacroScout = async () => {
+    setBusy("macro");
+    try {
+      const res = await api.runMacroScout();
+      await refresh();
+      notify(
+        res.ok && res.usd_ngn
+          ? `FX updated: ₦${res.usd_ngn.toLocaleString("en-NG")}/USD (${res.pct_change_7d ?? 0}%)`
+          : `Macro Scout: ${res.error}`,
+      );
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Macro Scout failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleAnalyse = async (id: string) => {
+    setBusy(`an-${id}`);
+    try {
+      const res = await api.analyse(id);
+      await refresh();
+      notify(`Analyst (${id}): ${res.opportunity_score}/100 · ${res.verdict.replace("_", " ").toUpperCase()}`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Analyst failed");
     } finally {
       setBusy(null);
     }
@@ -193,19 +231,25 @@ export default function MissionControl() {
               Today
             </button>
             <button id="tab-inbox" className={`nav-tab ${tab === "inbox" ? "active" : ""}`} onClick={() => setTab("inbox")}>
-              Approval Inbox{awaiting.length > 0 ? ` (${awaiting.length})` : ""}
+              Inbox{awaiting.length > 0 ? ` (${awaiting.length})` : ""}
+            </button>
+            <button id="tab-trends" className={`nav-tab ${tab === "trends" ? "active" : ""}`} onClick={() => setTab("trends")}>
+              Trend Radar
+            </button>
+            <button id="tab-campaigns" className={`nav-tab ${tab === "campaigns" ? "active" : ""}`} onClick={() => setTab("campaigns")}>
+              Campaigns{campaigns.length > 0 ? ` (${campaigns.length})` : ""}
             </button>
             <button id="tab-agents" className={`nav-tab ${tab === "agents" ? "active" : ""}`} onClick={() => setTab("agents")}>
-              Agent Floor
+              Agents
             </button>
             <button id="tab-sources" className={`nav-tab ${tab === "sources" ? "active" : ""}`} onClick={() => setTab("sources")}>
               Sources
             </button>
             <button id="tab-catalogue" className={`nav-tab ${tab === "catalogue" ? "active" : ""}`} onClick={() => setTab("catalogue")}>
-              Live Catalogue
+              Catalogue
             </button>
             <button id="tab-messages" className={`nav-tab ${tab === "messages" ? "active" : ""}`} onClick={() => setTab("messages")}>
-              Audit Log
+              Audit
             </button>
           </nav>
 
@@ -394,6 +438,7 @@ export default function MissionControl() {
               <div className="stack">
                 {proposals.map((p) => {
                   const app = p.assessments.find((a) => a.kind === "approval");
+                  const fc = [...p.assessments].reverse().find((a) => a.kind === "forecast");
                   const pr = p.payload.price_range_ngn;
                   return (
                     <article key={p.id} className="card">
@@ -435,6 +480,26 @@ export default function MissionControl() {
                           ) : (
                             <p style={{ margin: 0, fontSize: 13.5, color: "var(--muted)" }}>Pending review.</p>
                           )}
+
+                          <div className="label-sm" style={{ marginTop: 14 }}>Analyst Forecast</div>
+                          {fc ? (
+                            <div style={{ fontSize: 13.5 }}>
+                              <strong>
+                                Opportunity <span className="mono">{fc.result.opportunity_score}/100</span>
+                              </strong>{" "}
+                              · Verdict:{" "}
+                              <span className="good-text">
+                                {(fc.result.verdict || "neutral").replace("_", " ").toUpperCase()}
+                              </span>{" "}
+                              · FX: {fc.result.fx_sensitivity || "—"}
+                              {fc.result.ai_assisted ? " · Gemini 4 Neon" : ""}
+                              {fc.result.verdict_summary && (
+                                <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>{fc.result.verdict_summary}</p>
+                              )}
+                            </div>
+                          ) : (
+                            <p style={{ margin: 0, fontSize: 13.5, color: "var(--muted)" }}>No forecast yet.</p>
+                          )}
                         </div>
 
                         <div>
@@ -450,35 +515,167 @@ export default function MissionControl() {
                         </div>
                       </div>
 
-                      {p.state === "awaiting_founder" && p.can_decide && (
-                        <div className="actions-row">
-                          <button
-                            id={`approve-${p.id}`}
-                            className="btn btn-primary"
-                            disabled={busy === p.id}
-                            onClick={() => handleDecision(p.id, "approve")}
-                          >
-                            Approve & Publish
-                          </button>
-                          <button
-                            className="btn"
-                            disabled={busy === p.id}
-                            onClick={() => handleDecision(p.id, "changes")}
-                          >
-                            Request Changes
-                          </button>
-                          <button
-                            className="btn btn-ghost-danger"
-                            disabled={busy === p.id}
-                            onClick={() => handleDecision(p.id, "reject")}
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      )}
+                      <div className="actions-row">
+                        {p.state === "awaiting_founder" && p.can_decide && (
+                          <>
+                            <button
+                              id={`approve-${p.id}`}
+                              className="btn btn-primary"
+                              disabled={busy === p.id}
+                              onClick={() => handleDecision(p.id, "approve")}
+                            >
+                              Approve & Publish
+                            </button>
+                            <button
+                              className="btn"
+                              disabled={busy === p.id}
+                              onClick={() => handleDecision(p.id, "changes")}
+                            >
+                              Request Changes
+                            </button>
+                            <button
+                              className="btn btn-ghost-danger"
+                              disabled={busy === p.id}
+                              onClick={() => handleDecision(p.id, "reject")}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        <button
+                          className="btn btn-sm"
+                          disabled={busy === `an-${p.id}` || overview.budget.kill_switch}
+                          onClick={() => handleAnalyse(p.id)}
+                        >
+                          {busy === `an-${p.id}` ? "Analysing…" : "Run Gemini Analyst"}
+                        </button>
+                      </div>
                     </article>
                   );
                 })}
+              </div>
+            )}
+          </>
+        )}
+
+        {overview && tab === "trends" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Trend Radar & Macro FX</h1>
+                <p className="section-sub">
+                  What Nigeria is searching, buying, and how ₦/USD moves affect import pricing.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn" disabled={busy === "macro" || overview.budget.kill_switch} onClick={handleMacroScout}>
+                  {busy === "macro" ? "Checking FX…" : "Refresh USD/NGN FX"}
+                </button>
+                <button className="btn btn-primary" disabled={busy === "search" || overview.budget.kill_switch} onClick={handleSearchScout}>
+                  {busy === "search" ? "Scouting…" : "Run NG Trends Scout"}
+                </button>
+              </div>
+            </div>
+
+            <div className="kpi-grid">
+              <div className="card">
+                <div className="kpi-label">USD / NGN Rate</div>
+                <div className="kpi-value">
+                  {trends?.macro ? `₦${Number(trends.macro.usd_ngn_official).toLocaleString("en-NG")}` : "—"}
+                </div>
+                <div className="kpi-foot">
+                  {trends?.macro
+                    ? `7d move: ${Number(trends.macro.pct_change_7d) >= 0 ? "+" : ""}${trends.macro.pct_change_7d}% · ${trends.macro.day}`
+                    : "Click Refresh USD/NGN FX to capture today's rate"}
+                </div>
+              </div>
+              <div className="card" style={{ gridColumn: "span 2" }}>
+                <div className="kpi-label">Macro Pass-Through Note</div>
+                <p style={{ margin: "8px 0 0", fontSize: 14 }}>
+                  {trends?.macro?.notes || "No FX snapshot recorded yet."}
+                </p>
+              </div>
+            </div>
+
+            <div className="card table-wrap" style={{ padding: 0 }}>
+              {!trends || trends.signals.length === 0 ? (
+                <div className="empty-state"><h3>No signals yet</h3></div>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Signal</th>
+                      <th>Kind</th>
+                      <th>Category</th>
+                      <th>Strength</th>
+                      <th>Detected By</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trends.signals.map((s) => (
+                      <tr key={s.id}>
+                        <td><strong>{s.title}</strong></td>
+                        <td className="mono">{s.kind}</td>
+                        <td>{s.category_hint || "—"}</td>
+                        <td className="mono">{s.strength}</td>
+                        <td className="mono" style={{ fontSize: 12, color: "var(--subtle)" }}>{s.detected_by}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </>
+        )}
+
+        {overview && tab === "campaigns" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Marketing Campaigns</h1>
+                <p className="section-sub">
+                  Drafted automatically by the Marketing Agent after you approve high-opportunity products (max 5/week, ₦0 organic-first).
+                </p>
+              </div>
+            </div>
+            {campaigns.length === 0 ? (
+              <div className="card empty-state">
+                <h3>No campaign drafts yet</h3>
+                <p>Approve a proposal scoring ≥ 70 in the Inbox and the Marketing Agent will draft channel copy here.</p>
+              </div>
+            ) : (
+              <div className="stack">
+                {campaigns.map((c) => (
+                  <article key={c.id} className="card">
+                    <div className="proposal-top">
+                      <div>
+                        <h2 style={{ fontSize: 17 }}>{c.title}</h2>
+                        <div className="meta-line">
+                          <span className="mono">{c.id}</span> · {c.channels.join(" · ")} · Budget{" "}
+                          <span className="mono">{formatNgn(c.budget_ngn)}</span>
+                        </div>
+                      </div>
+                      <span className={`status-text status-${c.status}`}>{c.status.toUpperCase()}</span>
+                    </div>
+                    {c.timing_note && <p style={{ fontSize: 13.5, color: "var(--muted)", marginTop: 8 }}>{c.timing_note}</p>}
+                    <div className="proposal-grid">
+                      <div>
+                        <div className="label-sm">WhatsApp Broadcast</div>
+                        <p style={{ fontSize: 13.5, margin: "0 0 12px" }}>{c.copy_drafts.whatsapp || "—"}</p>
+                        <div className="label-sm">TikTok Hook</div>
+                        <p style={{ fontSize: 13.5, margin: 0 }}>{c.copy_drafts.tiktok_hook || "—"}</p>
+                      </div>
+                      <div>
+                        <div className="label-sm">X (Twitter) Post</div>
+                        <p style={{ fontSize: 13.5, margin: "0 0 12px" }}>{c.copy_drafts.x_post || "—"}</p>
+                        <div className="label-sm">SEO Meta</div>
+                        <p style={{ fontSize: 13, margin: 0, color: "var(--muted)" }}>
+                          <strong>{c.copy_drafts.seo_title}</strong> — {c.copy_drafts.seo_description}
+                        </p>
+                      </div>
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
           </>

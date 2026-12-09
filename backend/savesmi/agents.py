@@ -273,7 +273,7 @@ def handle_approval(conn: psycopg.Connection, env: Envelope) -> list[Envelope]:
         env.child(
             type="proposal.recommendation",
             from_agent="agent.approval",
-            to=["agent.chief_of_staff"],
+            to=["agent.analyst", "agent.chief_of_staff"],
             correlation_id=pid,
             cost=cost,
             payload={"proposal_id": pid, **result},
@@ -347,7 +347,7 @@ def handle_product_manager(conn: psycopg.Connection, env: Envelope) -> list[Enve
         env.child(
             type="product.published",
             from_agent="agent.product_manager",
-            to=["agent.chief_of_staff"],
+            to=["agent.marketing", "agent.chief_of_staff"],
             correlation_id=pid,
             payload={"proposal_id": pid, "product_id": product_id, "title": prop["title"]},
         )
@@ -363,12 +363,18 @@ def handle_chief_of_staff(conn: psycopg.Connection, env: Envelope) -> list[Envel
 
 
 def register_all() -> None:
+    from .intelligence import handle_analyst, handle_marketing
+
     bus.clear_subscribers()
     bus.subscribe("agent.catalog_builder", "signal.detected", handle_catalog_builder)
     bus.subscribe("agent.approval", "proposal.created", handle_approval)
+    bus.subscribe("agent.analyst", "proposal.recommendation", handle_analyst)
     bus.subscribe("agent.product_manager", "decision.made", handle_product_manager)
+    bus.subscribe("agent.marketing", "product.published", handle_marketing)
     bus.subscribe("agent.chief_of_staff", "proposal.recommendation", handle_chief_of_staff)
+    bus.subscribe("agent.chief_of_staff", "proposal.forecast", handle_chief_of_staff)
     bus.subscribe("agent.chief_of_staff", "product.published", handle_chief_of_staff)
+    bus.subscribe("agent.chief_of_staff", "campaign.drafted", handle_chief_of_staff)
 
 
 # ---------------------------------------------------------------------------
