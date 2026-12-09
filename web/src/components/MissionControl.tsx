@@ -1,15 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, formatNgn, type AgentRow, type MessageRow, type Overview, type ProductRow, type Proposal } from "@/lib/api";
+import {
+  api,
+  formatNgn,
+  type AgentRow,
+  type MessageRow,
+  type Overview,
+  type ProductRow,
+  type Proposal,
+  type SourceRow,
+} from "@/lib/api";
 
-type Tab = "today" | "inbox" | "agents" | "catalogue" | "messages";
+type Tab = "today" | "inbox" | "agents" | "sources" | "catalogue" | "messages";
 
 export default function MissionControl() {
   const [tab, setTab] = useState<Tab>("today");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [agents, setAgents] = useState<AgentRow[]>([]);
+  const [sources, setSources] = useState<SourceRow[]>([]);
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,16 +35,18 @@ export default function MissionControl() {
 
   const refresh = useCallback(async () => {
     try {
-      const [ov, pr, ag, ms, pd] = await Promise.all([
+      const [ov, pr, ag, sr, ms, pd] = await Promise.all([
         api.overview(),
         api.proposals(),
         api.agents(),
+        api.sources(),
         api.messages(),
         api.products(),
       ]);
       setOverview(ov);
       setProposals(pr);
       setAgents(ag);
+      setSources(sr);
       setMessages(ms);
       setProducts(pd);
       setError(null);
@@ -59,6 +71,61 @@ export default function MissionControl() {
       setTab("inbox");
     } catch (e) {
       notify(e instanceof Error ? e.message : "Demo run failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleNightly = async () => {
+    setBusy("nightly");
+    try {
+      await api.runNightly();
+      await refresh();
+      notify("Nightly Budget Mode batch completed");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Nightly run failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSearchScout = async () => {
+    setBusy("search");
+    try {
+      const res = await api.runSearchScout();
+      await refresh();
+      notify(res.ok ? `Search Scout: ${res.signals} matching Nigerian trends` : `Search Scout: ${res.error}`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Search Scout failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDigest = async () => {
+    setBusy("digest");
+    try {
+      const res = await api.sendDigest();
+      notify(
+        res.token_configured
+          ? `Telegram digest sent to ${res.sent}/${res.recipients} reviewers (${res.card_count} cards)`
+          : `Digest ready (${res.card_count} cards) — set TELEGRAM_BOT_TOKEN to deliver`,
+      );
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Digest failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleToggleSource = async (s: SourceRow) => {
+    setBusy(s.id);
+    try {
+      await api.patchSource(s.id, !s.allowed);
+      await refresh();
+      notify(`${s.name} ${!s.allowed ? "allow-listed" : "disabled"}`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Failed to update source");
     } finally {
       setBusy(null);
     }
@@ -130,6 +197,9 @@ export default function MissionControl() {
             </button>
             <button id="tab-agents" className={`nav-tab ${tab === "agents" ? "active" : ""}`} onClick={() => setTab("agents")}>
               Agent Floor
+            </button>
+            <button id="tab-sources" className={`nav-tab ${tab === "sources" ? "active" : ""}`} onClick={() => setTab("sources")}>
+              Sources
             </button>
             <button id="tab-catalogue" className={`nav-tab ${tab === "catalogue" ? "active" : ""}`} onClick={() => setTab("catalogue")}>
               Live Catalogue
@@ -463,6 +533,71 @@ export default function MissionControl() {
                             {a.status === "active" ? "Pause" : "Activate"}
                           </button>
                         )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {overview && tab === "sources" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Sources & Nightly Pipeline</h1>
+                <p className="section-sub">
+                  Only allow-listed sources are crawled. Unchanged pages are skipped via SHA-256 hash with zero AI cost.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="btn" disabled={busy === "search" || overview.budget.kill_switch} onClick={handleSearchScout}>
+                  {busy === "search" ? "Scouting…" : "Run Search Scout (NG Trends)"}
+                </button>
+                <button className="btn" disabled={busy === "digest"} onClick={handleDigest}>
+                  {busy === "digest" ? "Sending…" : "Send Telegram Digest"}
+                </button>
+                <button className="btn btn-primary" disabled={busy === "nightly" || overview.budget.kill_switch} onClick={handleNightly}>
+                  {busy === "nightly" ? "Running batch…" : "Run Nightly Batch Now"}
+                </button>
+              </div>
+            </div>
+            <div className="card table-wrap" style={{ padding: 0 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Source</th>
+                    <th>Kind</th>
+                    <th>Pages Today / Cap</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sources.map((s) => (
+                    <tr key={s.id}>
+                      <td>
+                        <strong>{s.name}</strong>
+                        <div className="mono" style={{ fontSize: 12, color: "var(--subtle)" }}>{s.base_url || s.id}</div>
+                      </td>
+                      <td>{s.kind}</td>
+                      <td className="mono">
+                        {s.pages_today} / {s.crawl_policy?.max_pages_per_day ?? "—"}
+                      </td>
+                      <td>
+                        <span className={`status-text ${s.allowed ? "status-active" : "status-paused"}`}>
+                          {s.allowed ? "allow-listed" : "disabled"}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          className="btn btn-sm"
+                          disabled={busy === s.id}
+                          onClick={() => handleToggleSource(s)}
+                        >
+                          {s.allowed ? "Disable" : "Allow-list"}
+                        </button>
                       </td>
                     </tr>
                   ))}

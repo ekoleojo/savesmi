@@ -1,4 +1,4 @@
-"""Telegram quick approvals: allow-listed reviewers only, inline buttons and digest formatting."""
+"""Telegram quick approvals + Morning/Evening Brief digests (allow-listed reviewers only)."""
 
 from __future__ import annotations
 
@@ -58,6 +58,65 @@ def format_proposal_card(proposal: dict, assessment: dict | None = None) -> tupl
     return "\n".join(lines), keyboard
 
 
+def build_digest(conn: psycopg.Connection, top_n: int = 5) -> dict[str, Any]:
+    """Build the 07:00 / 18:00 WAT Morning Brief text and top proposal approval cards."""
+    pending_rows = conn.execute(
+        "SELECT * FROM proposals WHERE state = 'awaiting_founder' ORDER BY updated_at DESC LIMIT %s",
+        (top_n,),
+    ).fetchall()
+    total_pending = conn.execute(
+        "SELECT COUNT(*) AS n FROM proposals WHERE state = 'awaiting_founder'"
+    ).fetchone()["n"]
+    spent = guardian.spend_today(conn)
+    cap = float(guardian.get_setting(conn, "global_daily_budget_usd"))
+    ks = bool(guardian.get_setting(conn, "kill_switch"))
+    drops = conn.execute(
+        "SELECT COUNT(*) AS n FROM signals WHERE kind = 'price_drop' "
+        "AND created_at > now() - interval '24 hours'"
+    ).fetchone()["n"]
+
+    header = (
+        f"*Savesmi Brief*\n"
+        f"• Awaiting decision: *{total_pending}*\n"
+        f"• Price drops (24h): *{drops}*\n"
+        f"• Spend today: `${spent:.2f}` / `${cap:.2f}` · Kill switch: {'ON' if ks else 'OFF'}"
+    )
+
+    cards: list[dict[str, Any]] = []
+    for prop in pending_rows:
+        assessment = conn.execute(
+            "SELECT result, confidence FROM assessments WHERE proposal_id = %s AND kind = 'approval' "
+            "ORDER BY created_at DESC LIMIT 1",
+            (prop["id"],),
+        ).fetchone()
+        text, kb = format_proposal_card(prop, assessment)
+        cards.append({"proposal_id": prop["id"], "text": text, "reply_markup": kb})
+
+    return {"header": header, "total_pending": total_pending, "cards": cards}
+
+
+def send_digest(conn: psycopg.Connection) -> dict[str, Any]:
+    """Send the Morning/Evening Brief to every active reviewer with a Telegram ID."""
+    digest = build_digest(conn)
+    recipients = conn.execute(
+        "SELECT email, telegram_user_id FROM reviewers WHERE active = true AND telegram_user_id IS NOT NULL"
+    ).fetchall()
+    sent = 0
+    if get_settings().telegram_bot_token:
+        for r in recipients:
+            if send_message(int(r["telegram_user_id"]), digest["header"]):
+                sent += 1
+                for card in digest["cards"]:
+                    send_message(int(r["telegram_user_id"]), card["text"], card["reply_markup"])
+    return {
+        "recipients": len(recipients),
+        "sent": sent,
+        "token_configured": bool(get_settings().telegram_bot_token),
+        "header": digest["header"],
+        "card_count": len(digest["cards"]),
+    }
+
+
 def handle_update(conn: psycopg.Connection, update: dict[str, Any]) -> dict[str, Any]:
     """Process an incoming Telegram webhook update (callback button or /command)."""
     cb = update.get("callback_query")
@@ -94,17 +153,9 @@ def handle_update(conn: psycopg.Connection, update: dict[str, Any]) -> dict[str,
         if not principal:
             return {"ok": False, "reply": "Not authorised."}
         text = (msg.get("text") or "").strip()
-        if text.startswith("/status") or text.startswith("/brief"):
-            pending = conn.execute(
-                "SELECT COUNT(*) AS n FROM proposals WHERE state = 'awaiting_founder'"
-            ).fetchone()["n"]
-            spent = guardian.spend_today(conn)
-            cap = float(guardian.get_setting(conn, "global_daily_budget_usd"))
-            ks = "ON" if guardian.get_setting(conn, "kill_switch") else "OFF"
-            return {
-                "ok": True,
-                "reply": f"Savesmi status: {pending} awaiting decision · Spend today ${spent:.2f}/${cap:.2f} · Kill switch {ks}",
-            }
+        if text.startswith(("/status", "/brief")):
+            digest = build_digest(conn)
+            return {"ok": True, "reply": digest["header"]}
         return {"ok": True, "reply": "Commands: /status, /brief"}
 
     return {"ok": True, "reply": "ignored"}

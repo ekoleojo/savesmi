@@ -94,6 +94,16 @@ export interface ProductRow {
   max_price_ngn: number | null;
 }
 
+export interface SourceRow {
+  id: string;
+  name: string;
+  kind: string;
+  base_url: string | null;
+  allowed: boolean;
+  pages_today: number;
+  crawl_policy: { max_pages_per_day?: number; delay_seconds?: number };
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -113,6 +123,7 @@ export const api = {
   agents: () => req<AgentRow[]>("/api/agents"),
   messages: () => req<MessageRow[]>("/api/messages?limit=40"),
   products: () => req<ProductRow[]>("/api/products"),
+  sources: () => req<SourceRow[]>("/api/sources"),
   decide: (id: string, decision: "approve" | "reject" | "changes", reason?: string) =>
     req<{ proposal_id: string; state: string }>(`/api/proposals/${id}/decision`, {
       method: "POST",
@@ -123,6 +134,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ sample_index: sampleIndex }),
     }),
+  runNightly: () => req<Record<string, unknown>>("/api/runs/nightly", { method: "POST" }),
+  runSearchScout: () =>
+    req<{ ok: boolean; checked?: number; signals: number; error?: string }>("/api/runs/search-scout", {
+      method: "POST",
+    }),
+  sendDigest: () =>
+    req<{ recipients: number; sent: number; token_configured: boolean; header: string; card_count: number }>(
+      "/api/telegram/digest",
+      { method: "POST" },
+    ),
   setKillSwitch: (enabled: boolean, reason?: string) =>
     req<{ kill_switch: boolean }>("/api/guardian/kill-switch", {
       method: "POST",
@@ -132,6 +153,11 @@ export const api = {
     req<AgentRow>(`/api/agents/${agentId}`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    }),
+  patchSource: (sourceId: string, allowed: boolean) =>
+    req<SourceRow>(`/api/sources/${sourceId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ allowed }),
     }),
 };
 

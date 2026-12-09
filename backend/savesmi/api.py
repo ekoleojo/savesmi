@@ -11,12 +11,13 @@ from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import agents, bus, guardian, ledger, telegram
+from . import agents, bus, guardian, ledger, llm, nightly, telegram
 from .auth import get_principal, require_owner
 from .config import get_settings
 from .db import close_pool, migrate, tx
 from .envelope import Envelope
 from .ledger import Principal
+from .scouts.search import run_search_scout
 from .seed import seed
 
 
@@ -29,6 +30,10 @@ class DecisionIn(BaseModel):
 class AgentPatch(BaseModel):
     status: str | None = Field(default=None, pattern="^(active|paused|disabled)$")
     budget_daily_usd: float | None = Field(default=None, ge=0, le=50)
+
+
+class SourcePatch(BaseModel):
+    allowed: bool
 
 
 class KillSwitchIn(BaseModel):
@@ -362,6 +367,53 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc))
         delivered = bus.drain_local() if settings.bus_backend == "local" else 0
         return {**info, "messages_delivered": delivered}
+
+    # --- Phase 1: Sources allowlist, Nightly Batch, Search Scout & Telegram Digest ---
+
+    @app.get("/api/sources")
+    def list_sources(_: Principal = Depends(get_principal)) -> list[dict[str, Any]]:
+        with tx() as conn:
+            return conn.execute(
+                """
+                SELECT s.*,
+                       (SELECT COUNT(*) FROM raw_captures rc
+                        WHERE rc.source_id = s.id AND rc.day = (now() AT TIME ZONE 'Africa/Lagos')::date) AS pages_today
+                FROM sources s
+                ORDER BY s.allowed DESC, s.id ASC
+                """
+            ).fetchall()
+
+    @app.patch("/api/sources/{source_id}")
+    def patch_source(source_id: str, body: SourcePatch, owner: Principal = Depends(require_owner)) -> dict[str, Any]:
+        with tx() as conn:
+            row = conn.execute("SELECT id FROM sources WHERE id = %s", (source_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Source not found")
+            conn.execute("UPDATE sources SET allowed = %s WHERE id = %s", (body.allowed, source_id))
+            guardian.alert(
+                conn, "info", "source.allowlist",
+                f"Source {source_id} {'ALLOW-LISTED' if body.allowed else 'DISABLED'} by {owner.email}",
+            )
+            return conn.execute("SELECT * FROM sources WHERE id = %s", (source_id,)).fetchone()
+
+    @app.post("/api/runs/nightly")
+    def trigger_nightly(_: Principal = Depends(require_owner)) -> dict[str, Any]:
+        return nightly.run_nightly_pipeline(send_telegram=True)
+
+    @app.post("/api/runs/search-scout")
+    def trigger_search_scout(_: Principal = Depends(require_owner)) -> dict[str, Any]:
+        with tx() as conn:
+            try:
+                res = run_search_scout(conn)
+            except guardian.GuardianBlock as exc:
+                raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=str(exc))
+        delivered = bus.drain_local() if settings.bus_backend == "local" else 0
+        return {**res, "messages_delivered": delivered}
+
+    @app.post("/api/telegram/digest")
+    def trigger_digest(_: Principal = Depends(require_owner)) -> dict[str, Any]:
+        with tx() as conn:
+            return telegram.send_digest(conn)
 
     # --- Internal Pub/Sub push endpoint (for Cloud Run deployment) ---
 

@@ -8,7 +8,7 @@ import sys
 
 import uvicorn
 
-from . import agents, bus
+from . import agents, bus, nightly
 from .db import migrate, tx
 from .seed import seed
 
@@ -18,6 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("migrate")
     sub.add_parser("seed")
+    sub.add_parser("nightly")
     demo = sub.add_parser("demo-run")
     demo.add_argument("--sample", type=int, default=0)
     srv = sub.add_parser("serve")
@@ -30,6 +31,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "seed":
         migrate()
         print(json.dumps(seed()))
+    elif args.cmd == "nightly":
+        migrate()
+        seed()
+        agents.register_all()
+        print(json.dumps(nightly.run_nightly_pipeline(), default=str))
     elif args.cmd == "demo-run":
         migrate()
         seed()

@@ -40,13 +40,13 @@ AGENTS = [
     ("agent.marketplace_scout", "Marketplace Scout", "Market Intelligence", "Scouts Nigerian e-commerce",
      "none", [], 0.05, "02:00 WAT daily", "active"),
     ("agent.search_scout", "Search & Demand Scout", "Market Intelligence", "Google Trends & on-site demand",
-     "none", [], 0.05, "02:00 WAT daily", "paused"),
+     "none", [], 0.05, "02:00 WAT daily", "active"),
     ("agent.macro_scout", "Macro & FX Scout", "Market Intelligence", "FX rates, fuel & tariff shifts",
      "fast", [], 0.05, "10:00 WAT daily", "paused"),
     ("agent.social_scout", "Social & Community Scout", "Market Intelligence", "Public social demand signals",
      "fast", [], 0.10, "2x/week (Phase 2)", "paused"),
     ("agent.price_tracker", "Price Tracker", "Market Intelligence", "Tiered merchant price checks",
-     "none", [], 0.05, "Hot daily / warm 3d / cold 7d", "paused"),
+     "none", [], 0.05, "Hot daily / warm 3d / cold 7d", "active"),
     ("agent.catalog_builder", "Catalog Builder", "Catalogue", "De-duplicates signals into draft pages",
      "fast", ["signal.detected"], 0.30, "04:00 WAT batch", "active"),
     ("agent.approval", "Approval Agent", "Review Board", "Quality gate & founder recommendation",
@@ -77,13 +77,32 @@ SOURCES = [
     ("demo.nigeria", "Demo Nigerian Market Feed", "demo", "https://savesmi.com/demo", True,
      {"max_pages_per_day": 10, "delay_seconds": 0}),
     ("jumia.ng", "Jumia Nigeria (Affiliate Feed)", "feed", "https://www.jumia.com.ng", False,
-     {"prefer_affiliate_feed": True, "max_pages_per_day": 300, "delay_seconds": 2}),
+     {
+         "prefer_affiliate_feed": True, "respect_robots": True, "max_pages_per_day": 300, "delay_seconds": 2,
+         "seed_urls": [
+             {"url": "https://www.jumia.com.ng/smartphones/", "category_slug": "phones"},
+             {"url": "https://www.jumia.com.ng/solar-inverters/", "category_slug": "solar-inverters"},
+             {"url": "https://www.jumia.com.ng/laptops/", "category_slug": "laptops"},
+         ],
+     }),
     ("konga.ng", "Konga (Affiliate Feed)", "feed", "https://www.konga.com", False,
-     {"prefer_affiliate_feed": True, "max_pages_per_day": 300, "delay_seconds": 2}),
+     {
+         "prefer_affiliate_feed": True, "respect_robots": True, "max_pages_per_day": 300, "delay_seconds": 2,
+         "seed_urls": [
+             {"url": "https://www.konga.com/category/phones-tablets-5294", "category_slug": "phones"},
+             {"url": "https://www.konga.com/category/generators-power-solutions-5297", "category_slug": "generators"},
+         ],
+     }),
     ("slot.ng", "Slot Systems", "marketplace", "https://slot.ng", False,
-     {"respect_robots": True, "max_pages_per_day": 150, "delay_seconds": 3}),
+     {
+         "respect_robots": True, "max_pages_per_day": 150, "delay_seconds": 3,
+         "seed_urls": [{"url": "https://slot.ng/phones", "category_slug": "phones"}],
+     }),
     ("kara.ng", "Kara Nigeria", "marketplace", "https://kara.com.ng", False,
-     {"respect_robots": True, "max_pages_per_day": 150, "delay_seconds": 3}),
+     {
+         "respect_robots": True, "max_pages_per_day": 150, "delay_seconds": 3,
+         "seed_urls": [{"url": "https://kara.com.ng/solar-energy", "category_slug": "solar-inverters"}],
+     }),
 ]
 
 
