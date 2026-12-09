@@ -59,7 +59,7 @@ export default function ProductDetailView({ productId }: { productId: string }) 
           </Link>
           <div style={{ display: "flex", gap: 10 }}>
             <Link href="/" className="btn btn-sm" style={{ textDecoration: "none" }}>← All Products</Link>
-            <Link href="/control" className="btn btn-sm" style={{ textDecoration: "none" }}>Mission Control</Link>
+            <Link href="/#concierge" className="btn btn-sm btn-primary" style={{ textDecoration: "none" }}>Ask Savesmi AI</Link>
           </div>
         </div>
       </header>
