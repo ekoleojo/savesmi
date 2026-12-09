@@ -12,13 +12,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import agents, bus, guardian, ledger, llm, nightly, telegram
-from .auth import get_principal, require_owner
+from .auth import get_principal, request_telegram_code, require_owner, verify_telegram_code
 from .config import get_settings
 from .db import close_pool, migrate, tx
 from .envelope import Envelope
 from .ledger import Principal
 from .scouts.search import run_search_scout
 from .seed import seed
+
+
+class AuthEmailIn(BaseModel):
+    email: str = Field(min_length=5, max_length=200)
+
+
+class AuthVerifyIn(BaseModel):
+    email: str = Field(min_length=5, max_length=200)
+    code: str = Field(min_length=4, max_length=12)
 
 
 class DecisionIn(BaseModel):
@@ -105,6 +114,14 @@ def create_app() -> FastAPI:
             conn.execute("SELECT 1")
             ks = bool(guardian.get_setting(conn, "kill_switch"))
         return {"ok": True, "env": settings.env, "kill_switch": ks}
+
+    @app.post("/api/auth/request-code")
+    def auth_request_code(body: AuthEmailIn) -> dict[str, Any]:
+        return request_telegram_code(body.email)
+
+    @app.post("/api/auth/verify-code")
+    def auth_verify_code(body: AuthVerifyIn) -> dict[str, Any]:
+        return verify_telegram_code(body.email, body.code)
 
     @app.get("/api/me")
     def me(principal: Principal = Depends(get_principal)) -> dict[str, Any]:

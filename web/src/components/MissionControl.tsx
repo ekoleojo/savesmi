@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
+  AuthRequiredError,
+  clearSessionToken,
   formatNgn,
+  setSessionToken,
   type AffiliateRow,
   type AgentRow,
   type CampaignRow,
@@ -20,6 +23,11 @@ type Tab = "today" | "inbox" | "affiliates" | "trends" | "campaigns" | "agents" 
 
 export default function MissionControl() {
   const [tab, setTab] = useState<Tab>("today");
+  const [needsAuth, setNeedsAuth] = useState(false);
+  const [loginEmail, setLoginEmail] = useState("e.koleojo@gmail.com");
+  const [loginCode, setLoginCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [agents, setAgents] = useState<AgentRow[]>([]);
@@ -64,6 +72,7 @@ export default function MissionControl() {
         api.messages(),
         api.products(),
       ]);
+      setNeedsAuth(false);
       setOverview(ov);
       setProposals(pr);
       setAgents(ag);
@@ -82,11 +91,56 @@ export default function MissionControl() {
       setProducts(pd);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load Mission Control");
+      if (e instanceof AuthRequiredError) {
+        setNeedsAuth(true);
+        setOverview(null);
+        setError(null);
+      } else {
+        setError(e instanceof Error ? e.message : "Failed to load Mission Control");
+      }
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRequestCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy("auth-req");
+    setAuthMsg(null);
+    try {
+      const res = await api.requestCode(loginEmail);
+      setCodeSent(true);
+      setAuthMsg(res.message);
+    } catch (err) {
+      setAuthMsg(err instanceof Error ? err.message : "Could not send code");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleVerifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy("auth-ver");
+    setAuthMsg(null);
+    try {
+      const res = await api.verifyCode(loginEmail, loginCode);
+      setSessionToken(res.token);
+      setLoginCode("");
+      setCodeSent(false);
+      setNeedsAuth(false);
+      await refresh();
+    } catch (err) {
+      setAuthMsg(err instanceof Error ? err.message : "Invalid code");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSignOut = () => {
+    clearSessionToken();
+    setOverview(null);
+    setNeedsAuth(true);
+  };
 
   useEffect(() => {
     refresh();
@@ -326,9 +380,12 @@ export default function MissionControl() {
               Storefront →
             </Link>
             {overview && (
-              <span className="user-meta">
-                {overview.principal.email} · {overview.principal.role}
-              </span>
+              <>
+                <span className="user-meta">
+                  {overview.principal.email} · {overview.principal.role}
+                </span>
+                <button className="btn btn-sm" onClick={handleSignOut}>Sign out</button>
+              </>
             )}
             <button
               id="btn-kill-switch"
@@ -343,6 +400,54 @@ export default function MissionControl() {
       </header>
 
       <main className="shell">
+        {needsAuth && (
+          <section className="card" style={{ maxWidth: 440, margin: "48px auto" }}>
+            <div className="brand" style={{ marginBottom: 14 }}>
+              <span className="coin" aria-hidden="true">₦</span>
+              <span className="brand-name">Savesmi Mission Control</span>
+            </div>
+            <h1 style={{ fontSize: 20, marginBottom: 6 }}>Owner &amp; Reviewer Sign-In</h1>
+            <p className="section-sub" style={{ marginBottom: 16 }}>
+              Enter your authorised reviewer email to receive a 6-digit login code in <strong>@savesmibot</strong> on Telegram.
+            </p>
+            <form onSubmit={handleRequestCode} style={{ marginBottom: codeSent ? 16 : 0 }}>
+              <label className="field">
+                Reviewer Email
+                <input
+                  required
+                  type="email"
+                  className="input"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={busy === "auth-req"}>
+                {busy === "auth-req" ? "Sending…" : codeSent ? "Resend Code to @savesmibot" : "Send Login Code to @savesmibot"}
+              </button>
+            </form>
+
+            {codeSent && (
+              <form onSubmit={handleVerifyCode} style={{ paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+                <label className="field">
+                  6-Digit Code from @savesmibot
+                  <input
+                    required
+                    inputMode="numeric"
+                    className="input mono"
+                    placeholder="123456"
+                    value={loginCode}
+                    onChange={(e) => setLoginCode(e.target.value)}
+                  />
+                </label>
+                <button type="submit" className="btn btn-primary" disabled={busy === "auth-ver"}>
+                  {busy === "auth-ver" ? "Verifying…" : "Unlock Mission Control"}
+                </button>
+              </form>
+            )}
+
+            {authMsg && <p style={{ fontSize: 13.5, marginTop: 12, color: "var(--emerald)" }}>{authMsg}</p>}
+          </section>
+        )}
         {overview?.budget.kill_switch && (
           <div className="banner-danger" role="alert">
             <span>

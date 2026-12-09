@@ -167,12 +167,41 @@ export interface AffiliateRow {
   clicks_by_source: Record<string, number>;
 }
 
+const SESSION_KEY = "savesmi_control_session";
+
+export function getSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(SESSION_KEY);
+}
+
+export function setSessionToken(token: string): void {
+  if (typeof window !== "undefined") window.localStorage.setItem(SESSION_KEY, token);
+}
+
+export function clearSessionToken(): void {
+  if (typeof window !== "undefined") window.localStorage.removeItem(SESSION_KEY);
+}
+
+export class AuthRequiredError extends Error {
+  constructor(msg = "Sign in required") {
+    super(msg);
+    this.name = "AuthRequiredError";
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
-    cache: "no-store",
-  });
+  const token = getSessionToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...((init?.headers as Record<string, string>) || {}),
+  };
+  const res = await fetch(path, { ...init, headers, cache: "no-store" });
+  if (res.status === 401) {
+    clearSessionToken();
+    const body = await res.json().catch(() => ({ detail: "Sign in required" }));
+    throw new AuthRequiredError(body.detail || "Sign in required");
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(body.detail || `HTTP ${res.status}`);
@@ -181,6 +210,16 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  requestCode: (email: string) =>
+    req<{ ok: boolean; message: string }>("/api/auth/request-code", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  verifyCode: (email: string, code: string) =>
+    req<{ token: string; email: string; role: string }>("/api/auth/verify-code", {
+      method: "POST",
+      body: JSON.stringify({ email, code }),
+    }),
   overview: () => req<Overview>("/api/overview"),
   proposals: () => req<Proposal[]>("/api/proposals"),
   agents: () => req<AgentRow[]>("/api/agents"),
