@@ -43,7 +43,14 @@ class Settings:
         )
     )
 
-    gemini_api_key: str | None = field(default_factory=lambda: os.getenv("GEMINI_API_KEY"))
+    gemini_api_key: str | None = field(
+        default_factory=lambda: (
+            os.getenv("SAVESMI_GEMINI_RAW_KEY")
+            or os.getenv("SAVESMI_GEMINI_KEY_V2")
+            or os.getenv("SAVESMI_GEMINI_API_KEY")
+            or os.getenv("GEMINI_API_KEY")
+        )
+    )
     model_fast: str = field(default_factory=lambda: os.getenv("MODEL_FAST", "gemini-4-hydrogen"))
     model_strong: str = field(default_factory=lambda: os.getenv("MODEL_STRONG", "gemini-4-neon"))
 

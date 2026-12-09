@@ -1,6 +1,7 @@
 variable "project_id" {
   type        = string
-  description = "Existing Firebase / Google Cloud project ID for Savesmi"
+  default     = "savesmi-prod"
+  description = "Google Cloud project ID for Savesmi"
 }
 
 variable "region" {
