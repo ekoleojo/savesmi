@@ -1,0 +1,583 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { api, formatNgn, type AgentRow, type MessageRow, type Overview, type ProductRow, type Proposal } from "@/lib/api";
+
+type Tab = "today" | "inbox" | "agents" | "catalogue" | "messages";
+
+export default function MissionControl() {
+  const [tab, setTab] = useState<Tab>("today");
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [agents, setAgents] = useState<AgentRow[]>([]);
+  const [messages, setMessages] = useState<MessageRow[]>([]);
+  const [products, setProducts] = useState<ProductRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [demoCounter, setDemoCounter] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3600);
+  };
+
+  const refresh = useCallback(async () => {
+    try {
+      const [ov, pr, ag, ms, pd] = await Promise.all([
+        api.overview(),
+        api.proposals(),
+        api.agents(),
+        api.messages(),
+        api.products(),
+      ]);
+      setOverview(ov);
+      setProposals(pr);
+      setAgents(ag);
+      setMessages(ms);
+      setProducts(pd);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load Mission Control");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const handleDemoRun = async () => {
+    setBusy("demo");
+    try {
+      const res = await api.runDemo(demoCounter);
+      setDemoCounter((n) => n + 1);
+      await refresh();
+      notify(`Agent round-trip complete: ${res.title} (${res.messages_delivered} messages)`);
+      setTab("inbox");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Demo run failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDecision = async (id: string, decision: "approve" | "reject" | "changes") => {
+    setBusy(id);
+    try {
+      const res = await api.decide(id, decision);
+      await refresh();
+      notify(`${id} marked ${res.state}`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Decision failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleKillSwitch = async () => {
+    if (!overview) return;
+    const next = !overview.budget.kill_switch;
+    setBusy("kill");
+    try {
+      await api.setKillSwitch(next, next ? "Paused from Mission Control" : "Resumed from Mission Control");
+      await refresh();
+      notify(next ? "Kill switch ENGAGED — all agents paused" : "Kill switch released");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Failed to toggle kill switch");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleToggleAgent = async (a: AgentRow) => {
+    const next = a.status === "active" ? "paused" : "active";
+    setBusy(a.agent_id);
+    try {
+      await api.patchAgent(a.agent_id, next);
+      await refresh();
+      notify(`${a.display_name} set to ${next}`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Failed to update agent");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const awaiting = proposals.filter((p) => p.state === "awaiting_founder");
+  const spendPct = overview
+    ? Math.min(100, (overview.budget.spend_today_usd / Math.max(0.01, overview.budget.daily_ceiling_usd)) * 100)
+    : 0;
+
+  return (
+    <>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand">
+            <span className="coin" aria-hidden="true">₦</span>
+            <span className="brand-name">Savesmi</span>
+            <span className="brand-sub">Mission Control</span>
+          </div>
+
+          <nav className="nav-tabs" aria-label="Mission Control sections">
+            <button id="tab-today" className={`nav-tab ${tab === "today" ? "active" : ""}`} onClick={() => setTab("today")}>
+              Today
+            </button>
+            <button id="tab-inbox" className={`nav-tab ${tab === "inbox" ? "active" : ""}`} onClick={() => setTab("inbox")}>
+              Approval Inbox{awaiting.length > 0 ? ` (${awaiting.length})` : ""}
+            </button>
+            <button id="tab-agents" className={`nav-tab ${tab === "agents" ? "active" : ""}`} onClick={() => setTab("agents")}>
+              Agent Floor
+            </button>
+            <button id="tab-catalogue" className={`nav-tab ${tab === "catalogue" ? "active" : ""}`} onClick={() => setTab("catalogue")}>
+              Live Catalogue
+            </button>
+            <button id="tab-messages" className={`nav-tab ${tab === "messages" ? "active" : ""}`} onClick={() => setTab("messages")}>
+              Audit Log
+            </button>
+          </nav>
+
+          <div className="topbar-right">
+            {overview && (
+              <span className="user-meta">
+                {overview.principal.email} · {overview.principal.role}
+              </span>
+            )}
+            <button
+              id="btn-kill-switch"
+              className={`btn btn-sm ${overview?.budget.kill_switch ? "btn-danger" : "btn-ghost-danger"}`}
+              onClick={handleKillSwitch}
+              disabled={busy === "kill" || !overview}
+            >
+              {overview?.budget.kill_switch ? "Kill Switch: ON" : "Kill Switch"}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="shell">
+        {overview?.budget.kill_switch && (
+          <div className="banner-danger" role="alert">
+            <span>
+              <strong>Global Kill Switch is ON.</strong> All agent runs and message publishing are halted by the Guardian.
+            </span>
+            <button className="btn btn-sm btn-danger" onClick={handleKillSwitch}>
+              Release Kill Switch
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div className="banner-danger" role="alert">
+            <span>Could not reach Savesmi backend: {error}</span>
+            <button className="btn btn-sm" onClick={refresh}>Retry</button>
+          </div>
+        )}
+
+        {loading && !overview ? (
+          <div className="card empty-state">Loading Mission Control…</div>
+        ) : null}
+
+        {overview && tab === "today" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Morning Brief & Operations</h1>
+                <p className="section-sub">
+                  Nightly Budget Mode · Policy <span className="mono">{overview.policy_version}</span> · Daily ceiling{" "}
+                  <span className="mono">${overview.budget.daily_ceiling_usd.toFixed(2)}</span>
+                </p>
+              </div>
+              <button
+                id="btn-demo-roundtrip"
+                className="btn btn-primary"
+                onClick={handleDemoRun}
+                disabled={busy === "demo" || overview.budget.kill_switch}
+              >
+                {busy === "demo" ? "Running agents…" : "Run Demo Agent Round-Trip"}
+              </button>
+            </div>
+
+            <section className="kpi-grid" aria-label="Key metrics">
+              <div className="card">
+                <div className="kpi-label">Awaiting Your Decision</div>
+                <div className="kpi-value">{overview.kpis.awaiting_decision}</div>
+                <div className="kpi-foot">
+                  {overview.budget.proposals_today} of {overview.budget.max_proposals_per_day} daily cap
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="kpi-label">Live Products</div>
+                <div className="kpi-value">{overview.kpis.live_products}</div>
+                <div className="kpi-foot">{overview.kpis.published_managed} managed by Product Manager</div>
+              </div>
+
+              <div className="card">
+                <div className="kpi-label">Active Agents</div>
+                <div className="kpi-value">
+                  {overview.kpis.active_agents}/{overview.kpis.total_agents}
+                </div>
+                <div className="kpi-foot">Phase 0 pipeline active · Phase 1–3 paused</div>
+              </div>
+
+              <div className="card">
+                <div className="kpi-label">Spend Today</div>
+                <div className="kpi-value">${overview.budget.spend_today_usd.toFixed(2)}</div>
+                <div className="meter">
+                  <div
+                    className={`meter-fill ${spendPct >= 95 ? "danger" : spendPct >= 75 ? "warn" : ""}`}
+                    style={{ width: `${spendPct}%` }}
+                  />
+                </div>
+                <div className="kpi-foot">
+                  of ${overview.budget.daily_ceiling_usd.toFixed(2)} ceiling · {overview.budget.ai_calls_today}/
+                  {overview.budget.max_ai_calls_per_day} AI calls
+                </div>
+              </div>
+            </section>
+
+            <div className="two-col">
+              <section className="card">
+                <div className="section-head" style={{ marginBottom: 12 }}>
+                  <h2 style={{ fontSize: 16 }}>Next Decisions</h2>
+                  <button className="btn btn-sm" onClick={() => setTab("inbox")}>
+                    Open Inbox ({awaiting.length})
+                  </button>
+                </div>
+                {awaiting.length === 0 ? (
+                  <div className="empty-state" style={{ padding: "24px 12px" }}>
+                    <h3>Inbox is clear</h3>
+                    <p style={{ margin: 0, fontSize: 13.5 }}>
+                      Click &ldquo;Run Demo Agent Round-Trip&rdquo; to send a test product through Scout → Catalog Builder → Approval Agent.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="stack">
+                    {awaiting.slice(0, 4).map((p) => {
+                      const app = p.assessments.find((a) => a.kind === "approval");
+                      return (
+                        <div key={p.id} style={{ paddingBottom: 12, borderBottom: "1px solid var(--border)" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                            <strong>{p.title}</strong>
+                            <span className="mono" style={{ fontSize: 12.5, color: "var(--muted)" }}>{p.id}</span>
+                          </div>
+                          <div className="meta-line">
+                            {p.category_slug} · Risk {p.risk_score}/100
+                            {app?.result?.recommendation ? ` · Approval Agent: ${app.result.recommendation.toUpperCase()}` : ""}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="card">
+                <h2 style={{ fontSize: 16, marginBottom: 12 }}>Guardian Events</h2>
+                {overview.guardian_alerts.length === 0 ? (
+                  <p style={{ color: "var(--muted)", fontSize: 13.5, margin: 0 }}>
+                    No blocks or warnings today. All agents within policy.
+                  </p>
+                ) : (
+                  <div className="stack" style={{ gap: 10 }}>
+                    {overview.guardian_alerts.map((ev) => (
+                      <div key={ev.id} style={{ fontSize: 13, borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
+                        <span className={`status-text status-${ev.severity}`}>{ev.severity.toUpperCase()}</span>{" "}
+                        <span className="mono" style={{ fontSize: 12, color: "var(--subtle)" }}>{ev.rule}</span>
+                        <div style={{ color: "var(--ink)", marginTop: 2 }}>{ev.detail}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </>
+        )}
+
+        {overview && tab === "inbox" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Approval Inbox</h1>
+                <p className="section-sub">
+                  Every product drafted by the Catalog Builder and screened by the Approval Agent lands here.
+                </p>
+              </div>
+              <button
+                className="btn btn-primary"
+                onClick={handleDemoRun}
+                disabled={busy === "demo" || overview.budget.kill_switch}
+              >
+                {busy === "demo" ? "Running…" : "Run Demo Round-Trip"}
+              </button>
+            </div>
+
+            {proposals.length === 0 ? (
+              <div className="card empty-state">
+                <h3>No proposals yet</h3>
+                <p>Run a demo round-trip to watch the agents draft, review and queue a Nigerian market product.</p>
+              </div>
+            ) : (
+              <div className="stack">
+                {proposals.map((p) => {
+                  const app = p.assessments.find((a) => a.kind === "approval");
+                  const pr = p.payload.price_range_ngn;
+                  return (
+                    <article key={p.id} className="card">
+                      <div className="proposal-top">
+                        <div>
+                          <h2 style={{ fontSize: 18 }}>{p.title}</h2>
+                          <div className="meta-line">
+                            <span className="mono">{p.id}</span> · {p.category_slug || "uncategorised"} ·{" "}
+                            {p.payload.region || "Nigeria"} · Risk <span className="mono">{p.risk_score}/100</span>
+                            {p.demo ? " · Demo" : ""}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <div className={`status-text status-${p.state}`}>{p.state.replace(/_/g, " ").toUpperCase()}</div>
+                          {pr && (
+                            <div className="mono" style={{ fontSize: 15, fontWeight: 600, marginTop: 2 }}>
+                              {formatNgn(pr[0])} – {formatNgn(pr[1])}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="proposal-grid">
+                        <div>
+                          <div className="label-sm">Approval Agent Recommendation</div>
+                          {app ? (
+                            <>
+                              <div className="good-text" style={{ marginBottom: 6 }}>
+                                Recommend {(app.result.recommendation || "review").toUpperCase()} ·{" "}
+                                <span className="mono">{Math.round((app.confidence || 0) * 100)}%</span> confidence
+                              </div>
+                              <ul className="list-plain">
+                                {(app.result.reasons || []).map((r, i) => <li key={i}>{r}</li>)}
+                                {(app.result.risks || []).map((r, i) => (
+                                  <li key={`risk-${i}`} className="risk-text">Risk: {r}</li>
+                                ))}
+                              </ul>
+                            </>
+                          ) : (
+                            <p style={{ margin: 0, fontSize: 13.5, color: "var(--muted)" }}>Pending review.</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="label-sm">Merchant Evidence ({p.payload.listings?.length || 0})</div>
+                          <ul className="list-plain">
+                            {(p.payload.listings || []).map((l, i) => (
+                              <li key={i}>
+                                <strong>{l.merchant}</strong> · <span className="mono">{formatNgn(l.price_ngn)}</span>
+                                {l.warranty ? ` · ${l.warranty}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      {p.state === "awaiting_founder" && p.can_decide && (
+                        <div className="actions-row">
+                          <button
+                            id={`approve-${p.id}`}
+                            className="btn btn-primary"
+                            disabled={busy === p.id}
+                            onClick={() => handleDecision(p.id, "approve")}
+                          >
+                            Approve & Publish
+                          </button>
+                          <button
+                            className="btn"
+                            disabled={busy === p.id}
+                            onClick={() => handleDecision(p.id, "changes")}
+                          >
+                            Request Changes
+                          </button>
+                          <button
+                            className="btn btn-ghost-danger"
+                            disabled={busy === p.id}
+                            onClick={() => handleDecision(p.id, "reject")}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        {overview && tab === "agents" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Agent Floor</h1>
+                <p className="section-sub">
+                  13-agent organisation running in Nightly Budget Mode. Pause or resume any agent individually.
+                </p>
+              </div>
+            </div>
+            <div className="card table-wrap" style={{ padding: 0 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Agent</th>
+                    <th>Division</th>
+                    <th>Schedule</th>
+                    <th>Model Tier</th>
+                    <th>Daily Cap</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {agents.map((a) => (
+                    <tr key={a.agent_id}>
+                      <td>
+                        <strong>{a.display_name}</strong>
+                        <div className="mono" style={{ fontSize: 12, color: "var(--subtle)" }}>{a.agent_id}</div>
+                      </td>
+                      <td>{a.division}</td>
+                      <td>{a.schedule || "—"}</td>
+                      <td className="mono">{a.model_tier}</td>
+                      <td className="mono">
+                        ${a.spend_today_usd.toFixed(2)} / ${Number(a.budget_daily_usd).toFixed(2)}
+                      </td>
+                      <td>
+                        <span className={`status-text status-${a.status}`}>{a.status}</span>
+                      </td>
+                      <td>
+                        {a.agent_id !== "agent.guardian" && (
+                          <button
+                            className="btn btn-sm"
+                            disabled={busy === a.agent_id}
+                            onClick={() => handleToggleAgent(a)}
+                          >
+                            {a.status === "active" ? "Pause" : "Activate"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {overview && tab === "catalogue" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Live Catalogue</h1>
+                <p className="section-sub">
+                  Products approved by you and published by the Product Manager agent.
+                </p>
+              </div>
+            </div>
+            <div className="card table-wrap" style={{ padding: 0 }}>
+              {products.length === 0 ? (
+                <div className="empty-state">
+                  <h3>No live products yet</h3>
+                  <p>Approve a proposal in the Approval Inbox to see the Product Manager publish it here.</p>
+                </div>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th>Category</th>
+                      <th>Merchants</th>
+                      <th>Price Range (₦)</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {products.map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <strong>{p.canonical_name}</strong>
+                          <div className="mono" style={{ fontSize: 12, color: "var(--subtle)" }}>
+                            {p.id}{p.demo ? " · demo" : ""}
+                          </div>
+                        </td>
+                        <td>{p.category_slug}</td>
+                        <td className="mono">{p.listing_count}</td>
+                        <td className="mono">
+                          {p.min_price_ngn === p.max_price_ngn
+                            ? formatNgn(p.min_price_ngn)
+                            : `${formatNgn(p.min_price_ngn)} – ${formatNgn(p.max_price_ngn)}`}
+                        </td>
+                        <td><span className={`status-text status-${p.status}`}>{p.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </>
+        )}
+
+        {overview && tab === "messages" && (
+          <>
+            <div className="section-head">
+              <div>
+                <h1>Inter-Agent Audit Log</h1>
+                <p className="section-sub">
+                  Every message exchanged on the bus, append-only with correlation IDs.
+                </p>
+              </div>
+              <button className="btn btn-sm" onClick={refresh}>Refresh</button>
+            </div>
+            <div className="card table-wrap" style={{ padding: 0 }}>
+              {messages.length === 0 ? (
+                <div className="empty-state">
+                  <h3>No messages recorded yet</h3>
+                </div>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>From → To</th>
+                      <th>Correlation</th>
+                      <th>Status</th>
+                      <th>Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {messages.map((m) => (
+                      <tr key={m.id}>
+                        <td className="mono">{m.type}</td>
+                        <td className="mono" style={{ fontSize: 12.5 }}>
+                          {m.from_agent} → {(m.to_agents || []).join(", ") || "broadcast"}
+                        </td>
+                        <td className="mono" style={{ fontSize: 12.5 }}>{m.correlation_id || "—"}</td>
+                        <td>
+                          <span className={`status-text status-${m.status}`}>{m.status}</span>
+                          {m.last_error && <div style={{ fontSize: 12, color: "var(--crimson)" }}>{m.last_error}</div>}
+                        </td>
+                        <td className="mono" style={{ fontSize: 12, color: "var(--subtle)" }}>
+                          {new Date(m.created_at).toLocaleTimeString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </>
+  );
+}

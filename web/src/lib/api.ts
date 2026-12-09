@@ -1,0 +1,141 @@
+export interface Overview {
+  principal: { email: string; role: string };
+  kpis: {
+    awaiting_decision: number;
+    published_managed: number;
+    live_products: number;
+    active_agents: number;
+    total_agents: number;
+  };
+  budget: {
+    kill_switch: boolean;
+    spend_today_usd: number;
+    daily_ceiling_usd: number;
+    proposals_today: number;
+    max_proposals_per_day: number;
+    ai_calls_today: number;
+    max_ai_calls_per_day: number;
+  };
+  policy_version: string;
+  guardian_alerts: Array<{
+    id: number;
+    severity: string;
+    agent_id: string | null;
+    rule: string;
+    detail: string;
+    created_at: string;
+  }>;
+}
+
+export interface Proposal {
+  id: string;
+  type: string;
+  title: string;
+  entity_key: string | null;
+  category_slug: string | null;
+  state: string;
+  risk_score: number;
+  demo: boolean;
+  can_decide: boolean;
+  created_at: string;
+  updated_at: string;
+  payload: {
+    price_range_ngn?: [number, number];
+    region?: string;
+    specs?: Record<string, string>;
+    listings?: Array<{ merchant: string; url: string; price_ngn: number; warranty?: string }>;
+    evidence?: Array<{ source: string; captured_at: string; note?: string }>;
+  };
+  assessments: Array<{
+    agent_id: string;
+    kind: string;
+    confidence: number | null;
+    result: {
+      recommendation?: string;
+      reasons?: string[];
+      risks?: string[];
+    };
+  }>;
+}
+
+export interface AgentRow {
+  agent_id: string;
+  display_name: string;
+  division: string;
+  role: string;
+  model_tier: string;
+  budget_daily_usd: number;
+  spend_today_usd: number;
+  schedule: string | null;
+  status: "active" | "paused" | "disabled";
+  last_run_at: string | null;
+}
+
+export interface MessageRow {
+  id: string;
+  type: string;
+  from_agent: string;
+  to_agents: string[];
+  correlation_id: string | null;
+  status: string;
+  created_at: string;
+  last_error: string | null;
+}
+
+export interface ProductRow {
+  id: string;
+  canonical_name: string;
+  brand: string | null;
+  category_slug: string | null;
+  status: string;
+  demo: boolean;
+  listing_count: number;
+  min_price_ngn: number | null;
+  max_price_ngn: number | null;
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(body.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export const api = {
+  overview: () => req<Overview>("/api/overview"),
+  proposals: () => req<Proposal[]>("/api/proposals"),
+  agents: () => req<AgentRow[]>("/api/agents"),
+  messages: () => req<MessageRow[]>("/api/messages?limit=40"),
+  products: () => req<ProductRow[]>("/api/products"),
+  decide: (id: string, decision: "approve" | "reject" | "changes", reason?: string) =>
+    req<{ proposal_id: string; state: string }>(`/api/proposals/${id}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision, reason }),
+    }),
+  runDemo: (sampleIndex: number) =>
+    req<{ signal_id: string; title: string; messages_delivered: number }>("/api/runs/demo", {
+      method: "POST",
+      body: JSON.stringify({ sample_index: sampleIndex }),
+    }),
+  setKillSwitch: (enabled: boolean, reason?: string) =>
+    req<{ kill_switch: boolean }>("/api/guardian/kill-switch", {
+      method: "POST",
+      body: JSON.stringify({ enabled, reason }),
+    }),
+  patchAgent: (agentId: string, status: "active" | "paused") =>
+    req<AgentRow>(`/api/agents/${agentId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+};
+
+export function formatNgn(amount: number | null | undefined): string {
+  if (amount == null) return "—";
+  return `₦${Math.round(amount).toLocaleString("en-NG")}`;
+}
