@@ -358,25 +358,31 @@ h4 {
 .topbar-inner {
   max-width: 1220px;
   margin: 0 auto;
-  padding: 0 18px;
-  min-height: 60px;
+  padding: 10px 18px 8px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+}
+
+.topbar-inner .brand {
+  order: 1;
+}
+
+.topbar-inner .topbar-right {
+  order: 2;
 }
 
 .nav-tabs {
+  order: 3;
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.nav-tabs::-webkit-scrollbar {
-  display: none;
 }
 
 .nav-tab {
