@@ -345,7 +345,7 @@ export default function MissionControl() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <span className="coin" aria-hidden="true">₦</span>
+            <img src="/brand/savesmi-favicon.png" alt="Savesmi" className="brand-icon" />
             <span className="brand-name">Savesmi</span>
             <span className="brand-sub">Mission Control</span>
           </div>
@@ -407,9 +407,8 @@ export default function MissionControl() {
       <main className="shell">
         {needsAuth && (
           <section className="card" style={{ maxWidth: 440, margin: "48px auto" }}>
-            <div className="brand" style={{ marginBottom: 14 }}>
-              <span className="coin" aria-hidden="true">₦</span>
-              <span className="brand-name">Savesmi Mission Control</span>
+            <div className="brand" style={{ marginBottom: 16 }}>
+              <img src="/brand/savesmi-logo.png" alt="Savesmi" className="brand-logo" />
             </div>
             <h1 style={{ fontSize: 20, marginBottom: 6 }}>Owner &amp; Reviewer Sign-In</h1>
             <p className="section-sub" style={{ marginBottom: 16 }}>

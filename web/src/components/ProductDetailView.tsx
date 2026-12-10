@@ -53,9 +53,8 @@ export default function ProductDetailView({ productId }: { productId: string }) 
     <>
       <header className="pub-header">
         <div className="pub-header-inner">
-          <Link href="/" className="brand" style={{ textDecoration: "none", color: "var(--ink)" }}>
-            <span className="coin" aria-hidden="true">₦</span>
-            <span className="brand-name">Savesmi</span>
+          <Link href="/" className="brand" aria-label="Savesmi home">
+            <img src="/brand/savesmi-logo.png" alt="Savesmi" className="brand-logo" />
           </Link>
           <div style={{ display: "flex", gap: 10 }}>
             <Link href="/" className="btn btn-sm" style={{ textDecoration: "none" }}>← All Products</Link>

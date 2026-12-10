@@ -72,6 +72,7 @@ export default function Storefront() {
   const [category, setCategory] = useState<string>("");
   const [stateFilter, setStateFilter] = useState<string>("All Nigeria");
   const [heroMode, setHeroMode] = useState<"search" | "ask">("search");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [query, setQuery] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -167,9 +168,8 @@ export default function Storefront() {
     <>
       <header className="pub-header">
         <div className="pub-header-inner">
-          <Link href="/" className="brand" style={{ textDecoration: "none", color: "var(--ink)" }}>
-            <span className="coin" aria-hidden="true">₦</span>
-            <span className="brand-name">Savesmi</span>
+          <Link href="/" className="brand" aria-label="Savesmi home">
+            <img src="/brand/savesmi-logo.png" alt="Savesmi" className="brand-logo" />
           </Link>
 
           <nav className="pub-nav" aria-label="Primary navigation">
@@ -179,126 +179,157 @@ export default function Storefront() {
             <a href="#how-it-works" className="pub-link">How It Works</a>
           </nav>
 
+          <div className="pub-actions">
+            <a
+              href="#concierge"
+              className="btn btn-sm btn-primary"
+              style={{ textDecoration: "none" }}
+              onClick={() => setHeroMode("ask")}
+            >
+              Ask Savesmi AI
+            </a>
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((v) => !v)}
+            >
+              {mobileNavOpen ? "✕" : "☰"}
+            </button>
+          </div>
+        </div>
+
+        <nav className={`mobile-drawer ${mobileNavOpen ? "open" : ""}`} aria-label="Mobile navigation">
+          <a href="#trending" className="pub-link" onClick={() => setMobileNavOpen(false)}>Trending in Nigeria</a>
+          <a href="#categories" className="pub-link" onClick={() => setMobileNavOpen(false)}>Browse Sectors</a>
+          <a href="#calculators" className="pub-link" onClick={() => setMobileNavOpen(false)}>Naira Savings Calculators</a>
+          <a href="#how-it-works" className="pub-link" onClick={() => setMobileNavOpen(false)}>How Savesmi Verifies Prices</a>
           <a
             href="#concierge"
-            className="btn btn-sm btn-primary"
-            style={{ textDecoration: "none" }}
-            onClick={() => setHeroMode("ask")}
+            className="btn btn-primary"
+            style={{ textDecoration: "none", marginTop: 4 }}
+            onClick={() => {
+              setHeroMode("ask");
+              setMobileNavOpen(false);
+            }}
           >
             Ask Savesmi AI
           </a>
-        </div>
+        </nav>
       </header>
 
       <section className="hero">
         <div className="hero-inner">
-          <div className="hero-mode-tabs" role="tablist" aria-label="Search or Ask Savesmi">
-            <button
-              role="tab"
-              aria-selected={heroMode === "search"}
-              className={`hero-mode-btn ${heroMode === "search" ? "active" : ""}`}
-              onClick={() => setHeroMode("search")}
-            >
-              Compare Prices
-            </button>
-            <button
-              role="tab"
-              aria-selected={heroMode === "ask"}
-              className={`hero-mode-btn ${heroMode === "ask" ? "active" : ""}`}
-              onClick={() => setHeroMode("ask")}
-            >
-              Ask Savesmi AI
-            </button>
-          </div>
+          <div>
+            <div className="hero-eyebrow">Compare · Switch · Save — Priced in ₦</div>
+            <h1>Know the real Nigerian price before you pay.</h1>
+            <p className="hero-sub">
+              AI agents watch Nigerian stores, telcos, online universities, and diaspora transfers nightly — giving you
+              verified Naira prices and honest buy-now-or-wait verdicts.
+            </p>
 
-          <h1>Know the real price before you buy.</h1>
-          <p className="hero-sub">
-            Compare verified Nigerian Naira (₦) prices across trusted stores, check our Analyst&apos;s buy-now-or-wait
-            verdict, and track price drops automatically.
-          </p>
+            <div className="fx-strip">
+              <div>
+                {data?.macro ? (
+                  <>
+                    USD/NGN <span className="mono">{formatNgn(data.macro.usd_ngn_official)}</span> · 7d{" "}
+                    <span className="mono">
+                      {Number(data.macro.pct_change_7d) >= 0 ? "+" : ""}
+                      {data.macro.pct_change_7d}%
+                    </span>{" "}
+                    · {data.stats.live_products} live
+                  </>
+                ) : (
+                  <>Agent-verified Nigerian pricing · Updated nightly</>
+                )}
+              </div>
 
-          {heroMode === "search" ? (
-            <form className="search-bar" onSubmit={handleSearch}>
-              <input
-                id="storefront-search"
-                type="search"
-                className="input"
-                placeholder="Search phones, 5kVA solar inverters, 5G routers…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <button type="submit" className="btn btn-primary">Search</button>
-            </form>
-          ) : (
-            <form className="search-bar" style={{ maxWidth: 680 }} onSubmit={handleAsk}>
-              <input
-                id="hero-concierge-input"
-                type="text"
-                className="input"
-                placeholder="Ask e.g. Best 5kVA solar inverter or smartphone under ₦250,000 in Lagos?"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-              />
-              <button type="submit" className="btn btn-primary" disabled={conciergeLoading}>
-                {conciergeLoading ? "Checking…" : "Ask AI"}
-              </button>
-            </form>
-          )}
-
-          {heroMode === "ask" && conciergeReply && (
-            <div className="card" style={{ marginTop: 14, maxWidth: 680 }}>
-              <p style={{ margin: 0, fontSize: 14.5 }}>{conciergeReply.answer}</p>
-              {conciergeReply.recommended.length > 0 && (
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-                  {conciergeReply.recommended.map((rp) => (
-                    <Link key={rp.id} href={`/products/${rp.id}`} className="btn btn-sm btn-primary" style={{ textDecoration: "none" }}>
-                      {rp.canonical_name} · <span className="mono">{formatNgn(rp.min_price_ngn)}</span>
-                    </Link>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+                <span>City:</span>
+                <select
+                  aria-label="Filter by Nigerian city or state"
+                  value={stateFilter}
+                  onChange={(e) => setStateFilter(e.target.value)}
+                >
+                  {NIGERIAN_STATES.map((st) => (
+                    <option key={st} value={st}>{st}</option>
                   ))}
-                </div>
-              )}
+                </select>
+              </label>
             </div>
-          )}
-
-          <div className="chips-row" aria-label="Popular Nigerian searches">
-            <span style={{ fontSize: 12.5, color: "var(--subtle)" }}>Popular:</span>
-            {QUICK_CHIPS.map((chip) => (
-              <button key={chip} type="button" className="chip-btn" onClick={() => handleChipClick(chip)}>
-                {chip}
-              </button>
-            ))}
           </div>
 
-          <div className="fx-strip" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-            <div>
-              {data?.macro ? (
-                <>
-                  USD/NGN <span className="mono">{formatNgn(data.macro.usd_ngn_official)}</span> · 7d move{" "}
-                  <span className="mono">
-                    {Number(data.macro.pct_change_7d) >= 0 ? "+" : ""}
-                    {data.macro.pct_change_7d}%
-                  </span>{" "}
-                  · {data.stats.live_products} vetted products live
-                </>
-              ) : (
-                <>Nigeria&apos;s agent-watched price intelligence · Priced transparently in ₦</>
-              )}
+          <div className="hero-console">
+            <div className="hero-mode-tabs" role="tablist" aria-label="Search or Ask Savesmi">
+              <button
+                role="tab"
+                aria-selected={heroMode === "search"}
+                className={`hero-mode-btn ${heroMode === "search" ? "active" : ""}`}
+                onClick={() => setHeroMode("search")}
+              >
+                Compare Prices
+              </button>
+              <button
+                role="tab"
+                aria-selected={heroMode === "ask"}
+                className={`hero-mode-btn ${heroMode === "ask" ? "active" : ""}`}
+                onClick={() => setHeroMode("ask")}
+              >
+                Ask Savesmi AI
+              </button>
             </div>
 
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-              <span>Location:</span>
-              <select
-                aria-label="Filter by Nigerian city or state"
-                className="input"
-                style={{ padding: "4px 8px", fontSize: 12.5 }}
-                value={stateFilter}
-                onChange={(e) => setStateFilter(e.target.value)}
-              >
-                {NIGERIAN_STATES.map((st) => (
-                  <option key={st} value={st}>{st}</option>
-                ))}
-              </select>
-            </label>
+            {heroMode === "search" ? (
+              <form className="search-bar" onSubmit={handleSearch}>
+                <input
+                  id="storefront-search"
+                  type="search"
+                  className="input"
+                  placeholder="Phones, 5kVA solar, Miva, LemFi…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary">Search</button>
+              </form>
+            ) : (
+              <form className="search-bar" onSubmit={handleAsk}>
+                <input
+                  id="hero-concierge-input"
+                  type="text"
+                  className="input"
+                  placeholder="e.g. Best app to send money to Nigeria?"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary" disabled={conciergeLoading}>
+                  {conciergeLoading ? "…" : "Ask"}
+                </button>
+              </form>
+            )}
+
+            {heroMode === "ask" && conciergeReply && (
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                <p style={{ margin: 0, fontSize: 13.5 }}>{conciergeReply.answer}</p>
+                {conciergeReply.recommended.length > 0 && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                    {conciergeReply.recommended.map((rp) => (
+                      <Link key={rp.id} href={`/products/${rp.id}`} className="btn btn-sm btn-primary" style={{ textDecoration: "none" }}>
+                        {rp.canonical_name.slice(0, 26)}…
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="chips-row" aria-label="Popular Nigerian searches">
+              {QUICK_CHIPS.map((chip) => (
+                <button key={chip} type="button" className="chip-btn" onClick={() => handleChipClick(chip)}>
+                  {chip}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -657,7 +688,7 @@ export default function Storefront() {
         <div className="footer-inner">
           <div>
             <div className="brand" style={{ marginBottom: 10 }}>
-              <span className="coin" aria-hidden="true">₦</span>
+              <img src="/brand/savesmi-favicon.png" alt="Savesmi" className="brand-icon" />
               <span className="brand-name" style={{ color: "#ffffff" }}>Savesmi</span>
             </div>
             <p style={{ margin: 0, fontSize: 13, color: "#94a3b8", maxWidth: 340 }}>
